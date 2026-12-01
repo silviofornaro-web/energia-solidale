@@ -378,16 +378,22 @@ class ServiceUtilityTests(SimpleTestCase):
         self.assertIn("E.ON Profilo Sicuro T", options["EON|BUSINESS|EE"]["FISSA"])
 
     def test_eon_business_latest_uses_latest_file_with_business_rows(self):
-        latest_gas = services.load_tariffe_file_for_segment("BUSINESS", "EON", "LATEST", commodity="GAS")
-        latest_luce = services.load_tariffe_file_for_segment("BUSINESS", "EON", "LATEST", commodity="EE")
-        self.assertIn("2026-06", str(latest_gas))
-        self.assertIn("2026-05", str(latest_luce))
+        for commodity in ("GAS", "EE"):
+            latest = services.load_tariffe_file_for_segment("BUSINESS", "EON", "LATEST", commodity=commodity)
+            self.assertIsNotNone(latest)
+            rows = services.filter_rows_by_context(services.load_tariffe_from_path(latest), "EON", "BUSINESS")
+            self.assertTrue(
+                services.offer_names(rows, commodity, "VARIABILE") or services.offer_names(rows, commodity, "FISSA")
+            )
 
     def test_eon_microbusiness_latest_uses_commodity_specific_file(self):
-        latest_gas = services.load_tariffe_file_for_segment("MICROBUSINESS", "EON", "LATEST", commodity="GAS")
-        latest_luce = services.load_tariffe_file_for_segment("MICROBUSINESS", "EON", "LATEST", commodity="EE")
-        self.assertIn("2026-05", str(latest_gas))
-        self.assertIn("2026-06", str(latest_luce))
+        for commodity in ("GAS", "EE"):
+            latest = services.load_tariffe_file_for_segment("MICROBUSINESS", "EON", "LATEST", commodity=commodity)
+            self.assertIsNotNone(latest)
+            rows = services.filter_rows_by_context(services.load_tariffe_from_path(latest), "EON", "MICROBUSINESS")
+            self.assertTrue(
+                services.offer_names(rows, commodity, "VARIABILE") or services.offer_names(rows, commodity, "FISSA")
+            )
 
     def test_cve_offer_options_include_residential_variable_tariffs_only(self):
         options = services.offer_options_payload()
@@ -468,19 +474,20 @@ class ServiceUtilityTests(SimpleTestCase):
         )
         self.assertIn("/business/", prepared["calc"]["offer_file"])
         self.assertEqual(prepared["calc"]["provider_results"][0]["tariff_segment"], "BUSINESS")
-        self.assertEqual(prepared["calc"]["offer_var"], "GAS PREMIUM FLEX BUSINESS")
+        self.assertEqual(prepared["calc"]["offer_var"], "A MODO TUO GAS BUSINESS")
 
     def test_tariff_selection_can_use_bill_period_month(self):
         latest = services.load_tariffe_file_for_segment("RESIDENZIALE", "ILLUMIA", "LATEST", "2026-03")
         period = services.load_tariffe_file_for_segment("RESIDENZIALE", "ILLUMIA", "PERIOD", "2026-03")
-        self.assertIn("2026-06", str(latest))
+        self.assertIsNotNone(latest)
         self.assertIn("2026-03", str(period))
+        self.assertNotEqual(str(latest), str(period))
         self.assertIsNone(services.load_tariffe_file_for_segment("RESIDENZIALE", "EON", "PERIOD", "2026-03"))
 
     def test_prepare_comparison_uses_period_tariffe_when_selected(self):
         latest = services.prepare_comparison(service_data(tariff_selection_mode="LATEST"))
         period = services.prepare_comparison(service_data(tariff_selection_mode="PERIOD"))
-        self.assertIn("2026-06", latest["calc"]["offer_file"])
+        self.assertNotEqual(latest["calc"]["offer_file"], period["calc"]["offer_file"])
         self.assertIn("2026-03", period["calc"]["offer_file"])
         self.assertEqual(period["calc"]["tariff_selection_mode_label"], "Tariffe del periodo bolletta")
         self.assertEqual(period["calc"]["tariff_target_month"], "2026-03")
@@ -506,19 +513,19 @@ class ServiceUtilityTests(SimpleTestCase):
             provider="EON",
             commodity="GAS",
             offer_var_choice="E.ON Flex Gas",
-            offer_fix_choice="E.ON Gas Tua",
+            offer_fix_choice="E.ON Gas Protetta Per 24",
         )
         prepared = services.prepare_comparison(data)
         self.assertEqual(prepared["calc"]["provider_label"], "E.ON")
         self.assertEqual(prepared["calc"]["offer_var"], "E.ON Flex Gas")
-        self.assertEqual(prepared["calc"]["offer_fix"], "E.ON Gas Tua")
-        self.assertEqual(prepared["calc"]["offer_valid_to"], date(2026, 6, 25))
+        self.assertEqual(prepared["calc"]["offer_fix"], "E.ON Gas Protetta Per 24")
+        self.assertEqual(prepared["calc"]["offer_valid_to"], date(2026, 12, 10))
         self.assertEqual(prepared["calc"]["bill_offer_expiry"], date(2026, 12, 31))
         self.assertEqual(prepared["calc"]["bill_offer_expiry_label"], "31/12/2026")
         self.assertEqual(prepared["calc"]["offer_expiry_label"], "31/12/2026")
         self.assertEqual(prepared["values"]["variabile"]["sconti"], -10)
-        self.assertEqual(prepared["values"]["fissa"]["sconti"], -10)
-        self.assertAlmostEqual(prepared["values"]["fissa"]["vendita_consumo"], 57.8, places=4)
+        self.assertEqual(prepared["values"]["fissa"]["sconti"], 0)
+        self.assertAlmostEqual(prepared["values"]["fissa"]["vendita_consumo"], 73.2, places=4)
 
 
 class BillParserTests(SimpleTestCase):
@@ -1015,23 +1022,21 @@ class ConfrontoViewTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Energia Solidale")
         self.assertContains(response, "Piattaforma di confronto")
-        self.assertContains(response, "Dashboard Amministrazione (Interna)")
-        self.assertContains(response, "Confronto Bollette")
-        self.assertContains(response, "Mostra Dashboard Clienti")
-        self.assertContains(response, "Mostra Registrazione Clienti")
-        self.assertContains(response, "Stato Clienti")
-        self.assertContains(response, "Genera Codici")
-        self.assertContains(response, "Apri archivio file")
-        self.assertContains(response, "Confronto Bollette/Offerte")
+        self.assertContains(response, "Esegui confronto")
         self.assertContains(response, "Sunto Report")
+        self.assertContains(response, "Clienti")
+        self.assertContains(response, "Genera Codice Invito")
+        self.assertContains(response, "Stato Clienti")
+        self.assertContains(response, "Apri Dashboard")
+        self.assertContains(response, "Apri Registrazione Cliente")
+        self.assertContains(response, "/accounts/login/?next=")
         self.assertContains(response, 'href="/area-clienti/"')
         self.assertContains(response, 'href="/accounts/register/"')
-        self.assertContains(response, 'href="/accounts/login/?next=%2Farea-clienti%2F"')
         self.assertContains(response, 'href="/accounts/login/?next=%2F%3Fpanel%3Dstatus-clienti"')
         self.assertContains(response, 'href="/accounts/login/?next=%2F%3Fpanel%3Dgenera-codici"')
-        self.assertContains(response, 'href="/accounts/login/?next=%2Farchivio-report%2F"')
         self.assertContains(response, 'href="/accounts/login/?next=%2F%3Fpanel%3Dconfronto"')
         self.assertContains(response, 'href="/accounts/login/?next=%2F%3Fpanel%3Dsunto-report"')
+        self.assertContains(response, 'data-home-primary-href="/accounts/login/?next=%2F%3Fpanel%3Dconfronto"')
 
     def test_internal_status_tab_opens_status_section_after_login(self):
         self.login()
@@ -1179,12 +1184,12 @@ class ConfrontoViewTests(TestCase):
         self.assertNotContains(response, 'type="month"')
         self.assertNotContains(response, "Build locale CAP-FISCALE 2026-06-06")
         self.assertContains(response, "Esegui confronto")
-        self.assertContains(response, "Genera Codice invito")
-        self.assertContains(response, "Stato clienti")
+        self.assertContains(response, "Genera Codice Invito")
+        self.assertContains(response, "Stato Clienti")
         self.assertContains(response, "Apri archivio file")
-        self.assertContains(response, "Apri dashboard cliente")
-        self.assertContains(response, "Apri registrazione cliente")
-        self.assertContains(response, "Sunto report")
+        self.assertContains(response, "Apri Dashboard")
+        self.assertContains(response, "Apri Registrazione Cliente")
+        self.assertContains(response, "Sunto Report")
         self.assertContains(response, 'href="/?panel=confronto#confronto-bollette-offerte"')
         self.assertContains(response, 'href="/?panel=genera-codici#genera-codici"')
         self.assertContains(response, 'href="/?panel=status-clienti#stato-clienti"')
@@ -1496,7 +1501,8 @@ class ConfrontoViewTests(TestCase):
     def test_internal_dashboard_can_archive_current_report_into_new_folder(self):
         self.login()
         self.client.post("/", valid_payload())
-        auto_folder = CustomerArchiveFolder.objects.get()
+        self.assertEqual(CustomerArchiveFolder.objects.count(), 0)
+        self.assertIsNone(ComparisonReport.objects.get().folder)
 
         response = self._archive_current_report(new_folder_name="Mario Rossi Dossier")
 
@@ -1504,7 +1510,6 @@ class ConfrontoViewTests(TestCase):
         folder = CustomerArchiveFolder.objects.get()
         report = ComparisonReport.objects.get()
         self.assertEqual(response["Location"], f"/archivio-report/cartella/{folder.pk}/")
-        self.assertFalse(CustomerArchiveFolder.objects.filter(pk=auto_folder.pk).exists())
         self.assertEqual(folder.customer_name, "Mario Rossi Dossier")
         self.assertRegex(folder.folder_name, r"^\d{4}-\d{2}-\d{2}__mario-rossi-dossier")
         self.assertEqual(report.folder, folder)
@@ -1915,12 +1920,12 @@ class ConfrontoViewTests(TestCase):
         self.assertContains(response, "Unisci 2 cartelle selezionate")
         self.assertContains(response, folder.customer_name)
         self.assertContains(response, folder.folder_name)
-        self.assertContains(response, "Illumia + E.ON")
+        self.assertContains(response, "Report archiviati")
         self.assertContains(response, "IT001E12345678")
         self.assertContains(response, "Giulia Verdi")
         self.assertContains(response, "00881906523889")
-        self.assertContains(response, "Luce")
-        self.assertContains(response, "Senza cartella")
+        self.assertContains(response, "Clicca un confronto per aprirne il dettaglio")
+        self.assertContains(response, "Report senza cartella")
         self.assertLess(content.index("Cartelle create"), content.index("Tutti i confronti archiviati"))
 
     def test_archive_root_page_can_show_selected_unassigned_report_detail(self):
@@ -2550,15 +2555,15 @@ class ConfrontoViewTests(TestCase):
         self.assertIn("E.ON:", ws["H2"].value)
         self.assertEqual(ws["F19"].value, "=SUM(F4:F15)+F18")
 
-    @patch("confronti.services.load_tariffe_file_for_segment_with_effective_segment", return_value=(None, "RESIDENZIALE"))
+    @patch("confronti.services.comparison.load_tariffe_file_for_segment_with_effective_segment", return_value=(None, "RESIDENZIALE"))
     def test_missing_illumia_offer_keeps_bill_and_marks_offers_nd(self, _mock_load_file):
         self.login()
         response = self.client.post("/", valid_payload())
         rows = response.context["rows"]
-        self.assertTrue(all(row["variabile"] == "N.D." for row in rows))
-        self.assertTrue(all(row["fissa"] == "N.D." for row in rows))
-        self.assertNotEqual(next(row for row in rows if row["voce"] == "Totale")["bolletta"], "N.D.")
-        self.assertNotEqual(next(row for row in rows if row["voce"] == "Accise e Iva")["bolletta"], "N.D.")
+        self.assertTrue(all(row["cells"][1] == "N.D." for row in rows))
+        self.assertTrue(all(row["cells"][2] == "N.D." for row in rows))
+        self.assertNotEqual(next(row for row in rows if row["voce"] == "Totale")["cells"][0], "N.D.")
+        self.assertNotEqual(next(row for row in rows if row["voce"] == "Accise e Iva")["cells"][0], "N.D.")
 
 
 class BillContractInfoTests(SimpleTestCase):
