@@ -236,6 +236,8 @@ def calculate_provider_result(data, base_calc, provider):
     else:
         f_cons, f_fix, f_extra = 0.0, 0.0, 0.0
 
+    penale_var = _penale_recesso_label(rows_var)
+    penale_fix = _penale_recesso_label(rows_fix)
     selected_valid_from, selected_valid_to = valid_range_from_rows(rows_var + rows_fix)
     if selected_valid_from or selected_valid_to:
         offer_valid_from, offer_valid_to = selected_valid_from, selected_valid_to
@@ -255,6 +257,10 @@ def calculate_provider_result(data, base_calc, provider):
         "offer_period_warning": offer_period_warning,
         "offer_var": offer_var,
         "offer_fix": offer_fix,
+        "penale_var": penale_var,
+        "penale_fix": penale_fix,
+        "has_penale_var": bool(penale_var),
+        "has_penale_fix": bool(penale_fix),
         "v_cons": v_cons,
         "v_fix": v_fix,
         "v_extra": v_extra,
@@ -264,6 +270,15 @@ def calculate_provider_result(data, base_calc, provider):
         "sconto_var": sconto_var,
         "sconto_fix": sconto_fix,
     }
+
+
+def _penale_recesso_label(rows):
+    """Restituisce l'eventuale clausola di penale di recesso dell'offerta."""
+    for row in rows:
+        text = clean_text(row.get("penale_recesso"))
+        if text:
+            return text
+    return ""
 
 
 def offer_choice_from_data(data, provider, offer_type):
@@ -472,6 +487,22 @@ def prepare_comparison(data):
     }
     provider_results = [calculate_provider_result(data, calc, provider) for provider in providers]
     calc["provider_results"] = provider_results
+    offer_penalties = []
+    for result in provider_results:
+        for offer_type, name_key, text_key, flag in (
+            ("Variabile", "offer_var", "penale_var", "has_penale_var"),
+            ("Fissa", "offer_fix", "penale_fix", "has_penale_fix"),
+        ):
+            if result.get(flag):
+                offer_penalties.append(
+                    {
+                        "provider_label": result["provider_label"],
+                        "offer_type": offer_type,
+                        "offer_name": result.get(name_key, ""),
+                        "text": result.get(text_key, ""),
+                    }
+                )
+    calc["offer_penalties"] = offer_penalties
     primary = provider_results[0] if provider_results else {}
     calc.update(
         {
@@ -486,6 +517,8 @@ def prepare_comparison(data):
             ),
             "offer_var": primary.get("offer_var", ""),
             "offer_fix": primary.get("offer_fix", ""),
+            "penale_var": primary.get("penale_var", ""),
+            "penale_fix": primary.get("penale_fix", ""),
             "v_cons": primary.get("v_cons", 0.0),
             "v_fix": primary.get("v_fix", 0.0),
             "v_extra": primary.get("v_extra", 0.0),

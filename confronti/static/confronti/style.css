@@ -1108,6 +1108,53 @@ button.secondary:hover {
     color: #92400e;
 }
 
+.penalty-badge {
+    background: #fee2e2;
+    border: 1px solid #fca5a5;
+    border-radius: 999px;
+    color: #991b1b;
+    font-size: 11px;
+    font-weight: 700;
+    margin-left: 6px;
+    padding: 2px 8px;
+    white-space: nowrap;
+}
+
+.offer-penalties {
+    background: #fff8db;
+    border: 1px solid #f4d36b;
+    border-left: 5px solid #d97706;
+    border-radius: 10px;
+    margin-bottom: 18px;
+    padding: 12px 18px 14px;
+}
+
+.offer-penalties-heading {
+    color: #8a5a00;
+    font-size: 14px;
+    font-weight: 700;
+    margin-bottom: 8px;
+}
+
+.offer-penalties ul {
+    margin: 0 0 8px 18px;
+    padding: 0;
+}
+
+.offer-penalties li {
+    color: #475569;
+    font-size: 13px;
+    line-height: 1.5;
+    margin-bottom: 4px;
+}
+
+.offer-penalties-note {
+    color: #8a5a00;
+    font-size: 12px;
+    line-height: 1.45;
+    margin: 0;
+}
+
 @media (max-width: 720px) {
     .bill-contract-grid {
         grid-template-columns: 1fr;

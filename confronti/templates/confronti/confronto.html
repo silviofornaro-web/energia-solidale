@@ -525,10 +525,22 @@
         {% if not illumia_only_mode and not operator_mode %}<div><strong>Logica tariffe:</strong> {{ prepared.calc.tariff_selection_mode_label }}</div>{% endif %}
         {% if prepared.calc.cve_selected %}<div><strong>CVE Over 70:</strong> {{ prepared.calc.cve_over70_label }}</div>{% endif %}
         {% for provider in prepared.calc.provider_results %}
-            <div><strong>{{ provider.provider_label }} variabile:</strong> {{ provider.offer_var|default:"N.D." }}</div>
-            <div><strong>{{ provider.provider_label }} fissa:</strong> {{ provider.offer_fix|default:"N.D." }}</div>
+            <div><strong>{{ provider.provider_label }} variabile:</strong> {{ provider.offer_var|default:"N.D." }}{% if provider.has_penale_var %} <span class="penalty-badge">⚠ penale recesso</span>{% endif %}</div>
+            <div><strong>{{ provider.provider_label }} fissa:</strong> {{ provider.offer_fix|default:"N.D." }}{% if provider.has_penale_fix %} <span class="penalty-badge">⚠ penale recesso</span>{% endif %}</div>
         {% endfor %}
     </div>
+
+    {% if prepared.calc.offer_penalties %}
+    <div class="offer-penalties">
+        <div class="offer-penalties-heading">⚠ Penali di recesso anticipato sulle offerte confrontate</div>
+        <ul>
+            {% for penale in prepared.calc.offer_penalties %}
+                <li><strong>{{ penale.provider_label }} {{ penale.offer_type|lower }} – {{ penale.offer_name|default:"N.D." }}:</strong> {{ penale.text }}</li>
+            {% endfor %}
+        </ul>
+        <p class="offer-penalties-note">Importi massimi indicati nelle condizioni economiche: l'onere effettivo è proporzionato alla perdita economica del venditore e può essere inferiore o nullo.</p>
+    </div>
+    {% endif %}
 
     <table>
         <thead>

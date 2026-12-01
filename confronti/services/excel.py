@@ -163,9 +163,11 @@ def write_export_metadata(ws, prepared, start_col="F"):
     provider_lines = []
     file_lines = []
     for result in calc.get("provider_results", []):
+        var_marker = " [PENALE RECESSO]" if result.get("has_penale_var") else ""
+        fix_marker = " [PENALE RECESSO]" if result.get("has_penale_fix") else ""
         provider_lines.append(
-            f"{result['provider_label']}: variabile {result['offer_var'] or 'N.D.'}; "
-            f"fissa {result['offer_fix'] or 'N.D.'}"
+            f"{result['provider_label']}: variabile {result['offer_var'] or 'N.D.'}{var_marker}; "
+            f"fissa {result['offer_fix'] or 'N.D.'}{fix_marker}"
         )
         file_lines.append(f"{result['provider_label']}: {result.get('offer_file') or 'N.D.'}")
     ws[f"{start_col}1"] = f"Fornitori confronto: {calc.get('providers_label', calc.get('provider_label', 'Illumia'))}"
@@ -206,6 +208,13 @@ def write_export_metadata(ws, prepared, start_col="F"):
         f"Calcolo penale (recesso ipotizzato oggi {calc.get('bill_early_termination_recess_date_label', 'N.D.')}): "
         f"{calc.get('bill_early_termination_estimate_message') or 'Importo inserito manualmente'}"
     )
+    penalties = calc.get("offer_penalties") or []
+    if penalties:
+        ws[f"{start_col}22"] = "Penali offerte confrontate: " + " | ".join(
+            f"{p['provider_label']} {p['offer_type'].lower()} ({p['offer_name'] or 'N.D.'}): {p['text']}"
+            for p in penalties
+        )
+        ws[f"{start_col}22"].font = Font(bold=True, color="B3261E")
 
 
 def apply_accise_formula_conforme(ws, rm, col_letter, servizi_accessori_iva_rate=0.0):
@@ -296,6 +305,7 @@ REPORT_SUMMARY_BASE_COLUMNS = [
     "Data inizio offerta",
     "Scadenza offerta bolletta",
     "Penale recesso anticipato",
+    "Penali offerte confrontate",
 ]
 
 
@@ -384,6 +394,7 @@ def summarize_report_workbook(uploaded_file):
         "Data inizio offerta": _metadata_value(ws, "Data inizio offerta") or "N.D.",
         "Scadenza offerta bolletta": _metadata_value(ws, "Scadenza offerta bolletta") or "N.D.",
         "Penale recesso anticipato": _metadata_value(ws, "Penale recesso anticipato") or "N.D.",
+        "Penali offerte confrontate": _metadata_value(ws, "Penali offerte confrontate") or "Nessuna",
     }
     label_rows = []
     for row in range(4, ws.max_row + 1):

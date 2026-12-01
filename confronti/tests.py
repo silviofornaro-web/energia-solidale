@@ -2637,6 +2637,46 @@ class BillContractInfoTests(SimpleTestCase):
         self.assertEqual(parsed.values["bill_offer_start"], date(2025, 6, 15))
 
 
+class OfferPenaltyTests(SimpleTestCase):
+    def test_offerta_fissa_illumia_48_segnala_penale(self):
+        calc = services.prepare_comparison(
+            service_data(offer_fix_choice_illumia="FUTURO SICURO PREMIUM 48")
+        )["calc"]
+        self.assertEqual(len(calc["offer_penalties"]), 1)
+        self.assertIn("400 € 1° anno", calc["offer_penalties"][0]["text"])
+        self.assertEqual(calc["offer_penalties"][0]["offer_type"], "Fissa")
+
+    def test_offerta_senza_clausola_non_segnala_penali(self):
+        calc = services.prepare_comparison(
+            service_data(offer_fix_choice_illumia="ENERGIA SENZA PENSIERI 12")
+        )["calc"]
+        self.assertEqual(calc["offer_penalties"], [])
+
+    def test_penale_offerta_entra_in_excel_e_sunto(self):
+        data = service_data(offer_fix_choice_illumia="FUTURO SICURO PREMIUM 48")
+        prepared = services.prepare_comparison(data)
+        content = services.build_excel_bytes(data, prepared)
+        wb = load_workbook(BytesIO(content), data_only=False)
+        self.assertIn("[PENALE RECESSO]", wb["Confronto"]["F2"].value)
+        self.assertIn("Penali offerte confrontate", wb["Confronto"]["F22"].value)
+        summary = services.build_reports_summary(
+            [SimpleUploadedFile("x.xlsx", content, content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")]
+        )
+        self.assertIn("Penali offerte confrontate", summary["columns"])
+        self.assertIn("400 €", summary["rows"][0]["Penali offerte confrontate"])
+
+    def test_penale_offerta_microbusiness_eon(self):
+        calc = services.prepare_comparison(
+            service_data(
+                segmento="MICROBUSINESS",
+                provider="EON",
+                providers=["EON"],
+                offer_fix_choice_eon="E.ON EnergiaChiara ECO CLSC",
+            )
+        )["calc"]
+        self.assertTrue(any("1.000 €" in p["text"] for p in calc["offer_penalties"]))
+
+
 class EarlyTerminationEstimateTests(SimpleTestCase):
     OGGI = date(2026, 11, 27)
     CLAUSOLA = "300 € 1° anno, 200 € 2° anno, 100 € 3° anno"
