@@ -1155,6 +1155,41 @@ button.secondary:hover {
     margin: 0;
 }
 
+.extra-service-warning {
+    background: #fff4ed;
+    border: 1px solid #f6c6a8;
+    border-left: 5px solid #c2410c;
+    border-radius: 10px;
+    margin-bottom: 18px;
+    padding: 12px 18px 14px;
+}
+
+.extra-service-heading {
+    color: #9a3412;
+    font-size: 14px;
+    font-weight: 700;
+    margin-bottom: 8px;
+}
+
+.extra-service-warning ul {
+    margin: 0 0 8px 18px;
+    padding: 0;
+}
+
+.extra-service-warning li {
+    color: #475569;
+    font-size: 13px;
+    line-height: 1.5;
+    margin-bottom: 4px;
+}
+
+.extra-service-note {
+    color: #9a3412;
+    font-size: 12px;
+    line-height: 1.45;
+    margin: 0;
+}
+
 @media (max-width: 720px) {
     .bill-contract-grid {
         grid-template-columns: 1fr;

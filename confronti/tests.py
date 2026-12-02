@@ -2567,6 +2567,24 @@ class ConfrontoViewTests(TestCase):
         self.assertNotEqual(next(row for row in rows if row["voce"] == "Totale")["cells"][0], "N.D.")
         self.assertNotEqual(next(row for row in rows if row["voce"] == "Accise e Iva")["cells"][0], "N.D.")
 
+    def test_extra_service_warning_is_shown_in_result_page(self):
+        self.login()
+        response = self.client.post(
+            "/",
+            valid_payload(
+                commodity="GAS",
+                tax_power_kw="0",
+                b_quota_potenza="0",
+                tax_annual_consumption="362.16",
+                consumo="91.3",
+                b_bonus_sociale="0",
+                offer_fix_choice_illumia="CALDAIA A MODO TUO FIX GAS 36",
+            ),
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Servizi extra obbligatori non presenti in bolletta")
+        self.assertContains(response, "Contributo Caldaia")
+
 
 class BillContractInfoTests(SimpleTestCase):
     def test_calc_espone_tipo_prezzo_scadenza_e_penale(self):
@@ -2931,3 +2949,65 @@ class BillTaxDetailTests(SimpleTestCase):
         self.assertEqual(restored["b_accise"], 15.98)
         self.assertEqual(restored["b_addizionale_regionale"], 2.12)
         self.assertEqual(restored["b_iva"], 24.84)
+
+
+class ExtraServiceSelectionTests(SimpleTestCase):
+    """La selezione automatica non deve premiare le offerte con servizi extra."""
+
+    NOVEMBER_GAS = "tariffe/2026-11/residenziale/tariffe_illumia_template.xlsx"
+
+    def gas_rows(self):
+        rows = services.load_tariffe_from_path(services.BASE_DIR / self.NOVEMBER_GAS)
+        return services.filter_rows_by_context(rows, "ILLUMIA", "RESIDENZIALE")
+
+    def gas_data(self, **overrides):
+        payload = dict(
+            commodity="GAS",
+            tax_power_kw="0",
+            b_quota_potenza="0",
+            tax_annual_consumption="362.16",
+            consumo="91.30",
+            b_bonus_sociale="0",
+        )
+        payload.update(overrides)
+        return service_data(**payload)
+
+    def test_automatic_selection_skips_offer_with_mandatory_extra(self):
+        self.assertEqual(
+            services.select_offer_name(self.gas_rows(), "GAS", "FISSA", "RESIDENZIALE", ""),
+            "A MODO TUO FIX GAS 36",
+        )
+
+    def test_explicit_choice_still_selects_caldaia_offer(self):
+        self.assertEqual(
+            services.select_offer_name(
+                self.gas_rows(), "GAS", "FISSA", "RESIDENZIALE", "CALDAIA A MODO TUO FIX GAS 36"
+            ),
+            "CALDAIA A MODO TUO FIX GAS 36",
+        )
+
+    def test_caldaia_offer_remains_available_in_menu(self):
+        self.assertIn("CALDAIA A MODO TUO FIX GAS 36", services.offer_names(self.gas_rows(), "GAS", "FISSA"))
+
+    def test_automatic_comparison_has_no_extra_service_warning(self):
+        prepared = services.prepare_comparison(self.gas_data())
+        self.assertEqual(prepared["calc"]["extra_service_warnings"], [])
+        column = next(
+            c for c in prepared["values"]["offer_columns"]
+            if c["provider"] == "ILLUMIA" and c["offer_type"] == "FISSA"
+        )
+        self.assertEqual(column["vals"]["vendita_extra"], 0.0)
+
+    def test_warning_in_calc_and_excel_when_caldaia_is_selected(self):
+        data = self.gas_data(offer_fix_choice_illumia="CALDAIA A MODO TUO FIX GAS 36")
+        prepared = services.prepare_comparison(data)
+        warnings = prepared["calc"]["extra_service_warnings"]
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("Contributo Caldaia", warnings[0]["message"])
+        self.assertIn("CALDAIA A MODO TUO FIX GAS 36", warnings[0]["message"])
+        self.assertGreater(warnings[0]["amount"], 0)
+        wb = load_workbook(BytesIO(services.build_excel_bytes(data, prepared)), data_only=False)
+        metadata = " ".join(
+            str(cell.value) for row in wb["Confronto"].iter_rows() for cell in row if cell.value
+        )
+        self.assertIn("Servizi extra non in bolletta", metadata)

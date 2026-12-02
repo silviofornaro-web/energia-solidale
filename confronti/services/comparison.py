@@ -563,6 +563,38 @@ def prepare_comparison(data):
                     }
                 )
     calc["offer_penalties"] = offer_penalties
+
+    # Servizi extra obbligatori (es. "Caldaia Serena") presenti nell'offerta
+    # ma non nella bolletta: il confronto non è omogeneo e va segnalato.
+    extra_service_label = "Contributo Caldaia" if commodity == "GAS" else "Servizio aggiuntivo"
+    extra_service_warnings = []
+    for result in provider_results:
+        for offer_type, name_key, amount_key in (
+            ("variabile", "offer_var", "v_extra"),
+            ("fissa", "offer_fix", "f_extra"),
+        ):
+            amount = float(result.get(amount_key, 0.0) or 0.0)
+            if amount <= 0:
+                continue
+            name = result.get(name_key, "") or "N.D."
+            message = (
+                f"{result['provider_label']} {offer_type} «{name}» include il servizio obbligatorio "
+                f"«{extra_service_label}» di {format_eur(amount)} per il periodo, assente nella bolletta: "
+                "il confronto non è omogeneo."
+            )
+            extra_service_warnings.append(
+                {
+                    "provider_label": result["provider_label"],
+                    "offer_type": offer_type,
+                    "offer_name": name,
+                    "label": extra_service_label,
+                    "amount": amount,
+                    "amount_label": format_eur(amount),
+                    "message": message,
+                }
+            )
+    calc["extra_service_warnings"] = extra_service_warnings
+
     primary = provider_results[0] if provider_results else {}
     calc.update(
         {

@@ -246,6 +246,12 @@ def write_export_metadata(ws, prepared, start_col="F"):
         ws[f"{start_col}23"] = (
             "Imposte: valori STIMATI con le regole ARERA; la bolletta non espone il dettaglio separato."
         )
+    extra_warnings = calc.get("extra_service_warnings") or []
+    if extra_warnings:
+        ws[f"{start_col}25"] = "Servizi extra non in bolletta: " + " | ".join(
+            warning["message"] for warning in extra_warnings
+        )
+        ws[f"{start_col}25"].font = Font(bold=True, color="B3261E")
 
 
 def apply_accise_formula_conforme(ws, rm, col_letter, servizi_accessori_iva_rate=0.0):

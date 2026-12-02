@@ -349,6 +349,19 @@ def offer_names(rows, commodity, offer_type):
     return [name for name, _count in sorted(counts.items(), key=lambda x: (-x[1], x[0]))]
 
 
+def _offer_has_extra_service(rows, commodity, offer_type, name):
+    """True se l'offerta include un servizio extra obbligatorio (es. caldaia)."""
+    for row in rows:
+        if (
+            row.get("commodity") == commodity.upper()
+            and row.get("offer_type") == offer_type.upper()
+            and clean_text(row.get("offer_name")) == name
+            and clean_text(row.get("component")) == "quota_mensile_extra"
+        ):
+            return True
+    return False
+
+
 def select_offer_name(rows, commodity, offer_type, segmento, preferred=""):
     names = offer_names(rows, commodity, offer_type)
     preferred = clean_text(preferred)
@@ -358,7 +371,14 @@ def select_offer_name(rows, commodity, offer_type, segmento, preferred=""):
         return ""
     if not names:
         return ""
-    return names[0]
+    # In modalità automatica si evitano le offerte con servizi aggiuntivi
+    # obbligatori: non sono omogenee con una bolletta che non li prevede.
+    # Restano comunque selezionabili a mano dal menu.
+    comparable = [
+        name for name in names
+        if not _offer_has_extra_service(rows, commodity, offer_type, name)
+    ]
+    return (comparable or names)[0]
 
 
 _offer_options_cache = None

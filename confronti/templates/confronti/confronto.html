@@ -548,6 +548,18 @@
     </div>
     {% endif %}
 
+    {% if prepared.calc.extra_service_warnings %}
+    <div class="extra-service-warning">
+        <div class="extra-service-heading">⚠ Servizi extra obbligatori non presenti in bolletta</div>
+        <ul>
+            {% for warning in prepared.calc.extra_service_warnings %}
+                <li>{{ warning.message }}</li>
+            {% endfor %}
+        </ul>
+        <p class="extra-service-note">Per un confronto omogeneo scegli dal menu «Offerta variabile/fissa» una tariffa senza servizi aggiuntivi obbligatori.</p>
+    </div>
+    {% endif %}
+
     <table>
         <thead>
             <tr>
