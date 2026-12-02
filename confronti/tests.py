@@ -17,7 +17,7 @@ from openpyxl import load_workbook
 from openpyxl.utils import get_column_letter
 
 from .bill_parser import ParsedBill, parse_bill_text
-from .forms import ConfrontoForm, CustomerInviteForm
+from .forms import ConfrontoForm, CustomerInviteForm, session_to_service_data
 from .models import ComparisonReport, CustomerArchiveFolder, InviteCode
 from .roles import ILLUMIA_OPERATOR_GROUP
 from . import services
@@ -2386,28 +2386,30 @@ class ConfrontoViewTests(TestCase):
         self.assertEqual(ws["A14"].value, "Arrotondamenti")
         self.assertEqual(ws["A15"].value, "Servizi accessori (IVA 10%)")
         self.assertEqual(ws["A16"].value, "Accise")
-        self.assertEqual(ws["A17"].value, "IVA")
-        self.assertEqual(ws["A18"].value, "Accise e Iva")
-        self.assertEqual(ws["A19"].value, "Totale")
+        self.assertEqual(ws["A17"].value, "Addizionale regionale")
+        self.assertEqual(ws["A18"].value, "IVA")
+        self.assertEqual(ws["A19"].value, "Accise e Iva")
+        self.assertEqual(ws["A20"].value, "Totale")
         self.assertEqual(ws["B13"].value, -21.6)
         self.assertEqual(ws["C13"].value, -21.6)
         self.assertEqual(ws["D13"].value, -21.6)
         self.assertEqual(ws["B15"].value, 5)
         self.assertEqual(ws["B16"].value, "N.D.")
         self.assertEqual(ws["B17"].value, "N.D.")
-        self.assertEqual(ws["C18"].value, ws["C16"].value + ws["C17"].value)
+        self.assertEqual(ws["B18"].value, "N.D.")
+        self.assertEqual(ws["C19"].value, ws["C16"].value + ws["C17"].value + ws["C18"].value)
         self.assertEqual(ws["C15"].value, 0)
         self.assertEqual(ws["D15"].value, 0)
         self.assertAlmostEqual(ws["B6"].value, 3.7, places=4)
         self.assertAlmostEqual(ws["B9"].value, 0.3967, places=4)
         self.assertIsInstance(ws["C16"].value, (int, float))
         self.assertIsInstance(ws["D16"].value, (int, float))
-        self.assertEqual(ws["B18"].value, 12.12)
-        self.assertEqual(ws["B19"].value, "=SUM(B4:B15)+B18")
+        self.assertEqual(ws["B19"].value, 12.12)
+        self.assertEqual(ws["B20"].value, "=SUM(B4:B15)+B19")
         self.assertEqual(ws["C1"].number_format, "#,##0.00")
         self.assertEqual(ws["B11"].number_format, "#,##0.00")
-        self.assertEqual(ws["B19"].number_format, "#,##0.00")
-        self.assertEqual(ws["D19"].number_format, "#,##0.00")
+        self.assertEqual(ws["B20"].number_format, "#,##0.00")
+        self.assertEqual(ws["D20"].number_format, "#,##0.00")
 
     def test_gas_excel_download_removes_luce_only_rows(self):
         self.login()
@@ -2553,7 +2555,7 @@ class ConfrontoViewTests(TestCase):
         self.assertEqual(ws["H1"].value, "Fornitori confronto: Illumia + E.ON")
         self.assertIn("Illumia:", ws["H2"].value)
         self.assertIn("E.ON:", ws["H2"].value)
-        self.assertEqual(ws["F19"].value, "=SUM(F4:F15)+F18")
+        self.assertEqual(ws["F20"].value, "=SUM(F4:F15)+F19")
 
     @patch("confronti.services.comparison.load_tariffe_file_for_segment_with_effective_segment", return_value=(None, "RESIDENZIALE"))
     def test_missing_illumia_offer_keeps_bill_and_marks_offers_nd(self, _mock_load_file):
@@ -2740,3 +2742,192 @@ class EarlyTerminationEstimateTests(SimpleTestCase):
             wb = load_workbook(BytesIO(services.build_excel_bytes(data, prepared)), data_only=False)
         self.assertEqual(wb["Confronto"]["F17"].value, "Penale recesso anticipato: € 200,00")
         self.assertEqual(wb["Confronto"]["F19"].value, "Data inizio offerta: 15/06/2025")
+
+
+class BillTaxDetailTests(SimpleTestCase):
+    """Ripartizione reale accise / addizionale regionale / IVA dal PDF."""
+
+    GAS_BILL = """
+        GAS NATURALE
+        MERCATO LIBERO
+        PERINI ILARIA
+        VIA CA' PASQUA 94
+        Periodo oggetto di fatturazione: 1 luglio 2026 - 31 ottobre 2026
+        Consumo totale fatturato: 91,30 Smc
+        Consumo annuo: 362,16 Smc
+        Scadenza condizioni economiche: 31/10/2027
+        SCONTRINO DELL'ENERGIA
+        Codice PDR: 20030006432662
+        QUOTA PER CONSUMI
+        91,30 Smc 1,272500 €/Smc 116,19
+        di cui spesa per vendita gas naturale 0,984300 €/Smc 89,87
+        di cui spesa per la rete e gli oneri generali di sistema 0,288200 €/Smc 26,32
+        QUOTA FISSA
+        4 mesi 12,970000 €/mese 51,88
+        di cui spesa per vendita gas naturale 9,000000 €/mese 36,00
+        di cui spesa per la rete e gli oneri generali di sistema 3,970000 €/mese 15,88
+        Accise e IVA 42,94
+        Imposte
+        Dettaglio imposte
+        Addizionale regionale 91,300 2,12
+        Accisa 91,300 15,98
+        Totale Imposte 91,300 18,10
+        Riepilogo IVA
+        IVA 10% 134,29 13,43
+        IVA 22% 51,88 11,41
+        Totale IVA 24,84
+        """
+
+    EE_BILL = """
+        ENERGIA ELETTRICA
+        MERCATO LIBERO
+        EVELIN VOLTOLINA
+        VIA ROMA 1
+        Periodo oggetto di fatturazione: 1 settembre 2026 - 31 ottobre 2026
+        Consumo totale fatturato: 635,752 kWh
+        Consumo annuo: 3800 kWh
+        Scadenza condizioni economiche: 31/12/2026
+        SCONTRINO DELL'ENERGIA
+        Codice POD IT001E12345678
+        QUOTA PER CONSUMI
+        635,752 kWh 0,300000 €/kWh 190,73
+        QUOTA FISSA
+        2 mesi 4,000000 €/mese 8,00
+        Accise e IVA 33,29
+        Imposte
+        Totale Imposte 12,03
+        Riepilogo IVA
+        10% - IVA 10% su imponibile 212,59 € 21,26
+        Totale IVA 21,26
+        Totale Imposte e IVA 33,29
+        """
+
+    def gas_data(self, **overrides):
+        payload = dict(
+            commodity="GAS",
+            segmento="RESIDENZIALE",
+            tax_power_kw="0",
+            tax_annual_consumption="362.16",
+            consumo="91.30",
+            b_vendita_consumo="89.87",
+            b_rete_consumi="26.32",
+            b_vendita_fissa="36.00",
+            b_rete_fissa="15.88",
+            b_quota_potenza="0",
+            b_arrotondamenti="-0.01",
+            b_bonus_sociale="0",
+            b_accise_iva="42.94",
+            b_accise="15.98",
+            b_addizionale_regionale="2.12",
+            b_iva="24.84",
+            bill_start="2026-07",
+            bill_end="2026-10",
+        )
+        payload.update(overrides)
+        return service_data(**payload)
+
+    def test_parser_gas_reads_three_tax_components(self):
+        values = parse_bill_text(self.GAS_BILL).values
+        self.assertEqual(values["b_accise"], 15.98)
+        self.assertEqual(values["b_addizionale_regionale"], 2.12)
+        self.assertEqual(values["b_iva"], 24.84)
+        self.assertEqual(values["b_accise_iva"], 42.94)
+
+    def test_parser_ee_uses_zero_regional_additional(self):
+        values = parse_bill_text(self.EE_BILL).values
+        self.assertEqual(values["b_accise"], 12.03)
+        self.assertEqual(values["b_addizionale_regionale"], 0.0)
+        self.assertEqual(values["b_iva"], 21.26)
+        self.assertEqual(values["b_accise_iva"], 33.29)
+
+    def test_bill_tax_detail_rejects_missing_or_inconsistent_values(self):
+        self.assertIsNone(services.bill_tax_detail_from_data({"b_accise_iva": 42.94}))
+        self.assertIsNone(
+            services.bill_tax_detail_from_data(
+                {"b_accise_iva": 42.94, "b_accise": 1.0, "b_addizionale_regionale": 1.0, "b_iva": 1.0}
+            )
+        )
+        detail = services.bill_tax_detail_from_data(
+            {"b_accise_iva": 42.94, "b_accise": "15,98", "b_addizionale_regionale": "2,12", "b_iva": "24,84"}
+        )
+        self.assertEqual(detail["accise"], 15.98)
+
+    def test_real_taxes_are_identical_on_offers_and_vat_is_recalculated(self):
+        data = self.gas_data()
+        calc = {
+            "billing_months": 4,
+            "provider_results": [
+                {
+                    "provider": "EON",
+                    "provider_label": "E.ON",
+                    "offer_var": "E.ON Flex Gas",
+                    "offer_fix": "E.ON Gas Protetta Per 24",
+                    "v_cons": 88.19,
+                    "v_fix": 40.0,
+                    "v_extra": 0.0,
+                    "f_cons": 66.83,
+                    "f_fix": 48.0,
+                    "f_extra": 0.0,
+                    "sconto_var": -10.0,
+                    "sconto_fix": 0.0,
+                }
+            ],
+        }
+        values = services.build_comparison_values(data, calc)
+        self.assertTrue(values["tax_detail_used"])
+        bolletta = values["bolletta"]
+        self.assertEqual(bolletta["accise"], 15.98)
+        self.assertEqual(bolletta["addizionale_regionale"], 2.12)
+        self.assertEqual(bolletta["iva"], 24.84)
+        self.assertEqual(bolletta["accise_iva"], 42.94)
+        self.assertAlmostEqual(services.comparison_total(bolletta, "GAS"), 211.0, places=2)
+        self.assertGreater(len(values["offer_columns"]), 0)
+        for column in values["offer_columns"]:
+            vals = column["vals"]
+            self.assertEqual(vals["accise"], 15.98)
+            self.assertEqual(vals["addizionale_regionale"], 2.12)
+            self.assertFalse(column["tax_cap_applied"])
+            self.assertAlmostEqual(vals["accise_iva"], 15.98 + 2.12 + vals["iva"], places=6)
+        self.assertNotEqual(values["offer_columns"][0]["vals"]["iva"], 24.84)
+
+    def test_fallback_without_detail_keeps_estimated_taxes(self):
+        data = self.gas_data(b_accise="", b_addizionale_regionale="", b_iva="")
+        values = services.build_comparison_values(data, {"billing_months": 4})
+        self.assertFalse(values["tax_detail_used"])
+        self.assertIsNone(values["bolletta"]["accise"])
+        self.assertIsNone(values["bolletta"]["addizionale_regionale"])
+        self.assertIsNone(values["bolletta"]["iva"])
+
+    def test_table_shows_separate_tax_rows_and_unit_details(self):
+        values = services.build_comparison_values(self.gas_data(), {"billing_months": 4})
+        rows = services.build_comparison_table_rows(values)
+        labels = [row["voce"] for row in rows]
+        for label in ("Accise", "Addizionale regionale", "IVA", "Accise e Iva", "Totale"):
+            self.assertIn(label, labels)
+        vendita = next(row for row in rows if row["voce"] == "Vendita Consumo")
+        self.assertIn("Smc ×", vendita["details"][0])
+        self.assertIn("€/Smc", vendita["details"][0])
+        self.assertEqual(vendita["cells_with_details"][0][0], vendita["cells"][0])
+
+    def test_excel_has_detail_sheet_and_real_tax_metadata(self):
+        data = self.gas_data()
+        prepared = services.prepare_comparison(data)
+        wb = load_workbook(BytesIO(services.build_excel_bytes(data, prepared)), data_only=False)
+        self.assertIn("Dettaglio", wb.sheetnames)
+        ws = wb["Confronto"]
+        labels = [ws.cell(row=r, column=1).value for r in range(1, ws.max_row + 1)]
+        self.assertIn("Addizionale regionale", labels)
+        self.assertIn("Accise", labels)
+        metadata = " ".join(str(cell.value) for row in ws.iter_rows() for cell in row if cell.value)
+        self.assertIn("valori REALI", metadata)
+        self.assertIn("Addizionale regionale € 2,12", metadata)
+        self.assertIn("91,30 Smc ×", str(wb["Dettaglio"]["B4"].value))
+
+    def test_session_roundtrip_keeps_optional_tax_values(self):
+        form = ConfrontoForm(valid_payload(**self.gas_data()))
+        self.assertTrue(form.is_valid(), form.errors.as_json())
+        session = form.session_data()
+        restored = session_to_service_data(session)
+        self.assertEqual(restored["b_accise"], 15.98)
+        self.assertEqual(restored["b_addizionale_regionale"], 2.12)
+        self.assertEqual(restored["b_iva"], 24.84)

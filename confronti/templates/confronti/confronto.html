@@ -396,6 +396,9 @@
             <label>{{ form.b_servizi_accessori.label }}{{ form.b_servizi_accessori }}{{ form.b_servizi_accessori.errors }}</label>
             <label>{{ form.servizi_accessori_iva.label }}{{ form.servizi_accessori_iva }}{{ form.servizi_accessori_iva.errors }}</label>
             <label>{{ form.b_accise_iva.label }}{{ form.b_accise_iva }}{{ form.b_accise_iva.errors }}</label>
+            <label>{{ form.b_accise.label }}{{ form.b_accise }}{{ form.b_accise.errors }}</label>
+            <label>{{ form.b_addizionale_regionale.label }}{{ form.b_addizionale_regionale }}{{ form.b_addizionale_regionale.errors }}</label>
+            <label>{{ form.b_iva.label }}{{ form.b_iva }}{{ form.b_iva.errors }}</label>
             <label>{{ form.bill_offer_expiry.label }}{{ form.bill_offer_expiry }}{{ form.bill_offer_expiry.errors }}</label>
             <label>{{ form.bill_offer_start.label }}{{ form.bill_offer_start }}{{ form.bill_offer_start.errors }}</label>
             <label>{{ form.bill_early_termination_penalty.label }}{{ form.bill_early_termination_penalty }}{{ form.bill_early_termination_penalty.errors }}</label>
@@ -452,6 +455,9 @@
         <label>{{ form.bill_early_termination_penalty.label }}{{ form.bill_early_termination_penalty }}{{ form.bill_early_termination_penalty.errors }}</label>
         <label>{{ form.bill_early_termination_note.label }}{{ form.bill_early_termination_note }}{{ form.bill_early_termination_note.errors }}</label>
         <label>{{ form.b_accise_iva.label }}{{ form.b_accise_iva }}{{ form.b_accise_iva.errors }}</label>
+        <label>{{ form.b_accise.label }}{{ form.b_accise }}{{ form.b_accise.errors }}</label>
+        <label>{{ form.b_addizionale_regionale.label }}{{ form.b_addizionale_regionale }}{{ form.b_addizionale_regionale.errors }}</label>
+        <label>{{ form.b_iva.label }}{{ form.b_iva }}{{ form.b_iva.errors }}</label>
     </div>
     {% endif %}
 
@@ -555,13 +561,28 @@
             {% for row in rows %}
                 <tr>
                     <td>{{ row.voce }}</td>
-                    {% for cell in row.cells %}
-                        <td>{{ cell }}</td>
+                    {% for cell, detail in row.cells_with_details %}
+                        <td>{{ cell }}{% if detail %}<span class="cell-detail">{{ detail }}</span>{% endif %}</td>
                     {% endfor %}
                 </tr>
             {% endfor %}
         </tbody>
     </table>
+
+    {% if prepared.values.tax_detail_used %}
+    <div class="tax-detail-note">
+        <strong>Imposte da bolletta:</strong> accise, addizionale regionale e IVA sono i valori
+        <strong>reali</strong> del «Dettaglio imposte». Accise e addizionale regionale dipendono solo
+        da consumo e regione, quindi sono identiche in tutte le colonne; viene ricalcolata solo l'IVA
+        sull'imponibile di ciascuna offerta.
+    </div>
+    {% else %}
+    <div class="tax-detail-note">
+        <strong>Imposte stimate:</strong> la bolletta non espone il dettaglio separato. Compilando i tre
+        campi «dettaglio imposte» nel modulo, accise, addizionale regionale e IVA verranno mostrati con i
+        valori esatti del documento.
+    </div>
+    {% endif %}
 
     {% if prepared.values.bill_tax_ratio is not None and not customer_mode %}
     <div class="tax-cap-summary">

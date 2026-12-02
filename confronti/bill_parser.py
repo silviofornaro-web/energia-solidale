@@ -459,6 +459,54 @@ def _extract_early_termination_clause(text):
     return ""
 
 
+def _extract_tax_details(text, accise_iva=None, commodity=None):
+    """Legge dal 'Dettaglio imposte' accise, addizionale regionale e IVA.
+
+    Lo scontrino riporta una voce unica 'Accise e IVA', ma il dettaglio imposte
+    fornisce i tre componenti separati. Gas: accisa + addizionale regionale +
+    IVA. Luce: imposta erariale (accisa) + IVA, addizionale regionale assente.
+    I valori vengono accettati solo se la loro somma torna al totale reale.
+    """
+    collapsed = _collapsed(text)
+    out = {}
+
+    def find(pattern):
+        match = re.search(pattern, collapsed, re.IGNORECASE)
+        return _float(match.group(1)) if match else None
+
+    vat = find(rf"Totale IVA\s+({NUMBER_PATTERN})\s*€?")
+    if vat is None:
+        return out
+
+    regional = find(rf"Addizionale regionale\s+{NUMBER_PATTERN}\s+({NUMBER_PATTERN})\s*€?")
+    accisa_direct = find(rf"\bAccisa\s+{NUMBER_PATTERN}\s+({NUMBER_PATTERN})\s*€?")
+    total_taxes_qty = find(rf"Totale Imposte\s+{NUMBER_PATTERN}\s+({NUMBER_PATTERN})\s*€?")
+    total_taxes_plain = find(rf"Totale Imposte\s+({NUMBER_PATTERN})\s*€?")
+
+    if commodity == "EE":
+        # Per l'energia elettrica non esiste l'addizionale regionale.
+        regional = 0.0
+        accise = total_taxes_qty if total_taxes_qty is not None else total_taxes_plain
+    else:
+        if regional is None:
+            return out
+        if accisa_direct is not None:
+            accise = accisa_direct
+        elif total_taxes_qty is not None:
+            accise = round(total_taxes_qty - regional, 6)
+        else:
+            return out
+
+    if accise is None or regional is None or accise < 0 or regional < 0:
+        return out
+    if accise_iva is not None and abs(accise + regional + vat - float(accise_iva)) > 0.05:
+        return out
+    out["b_accise"] = accise
+    out["b_addizionale_regionale"] = regional
+    out["b_iva"] = vat
+    return out
+
+
 def _extract_receipt_values(text):
     receipt = _receipt_section(text)
     consumption = _section(
@@ -594,6 +642,7 @@ def parse_bill_text(text):
     if early_termination_clause:
         values["bill_early_termination_note"] = early_termination_clause
     values.update(_extract_receipt_values(normalized))
+    values.update(_extract_tax_details(normalized, values.get("b_accise_iva"), commodity))
 
     if commodity == "GAS":
         values["tax_power_kw"] = 0

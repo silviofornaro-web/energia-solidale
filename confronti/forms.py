@@ -314,6 +314,9 @@ class ConfrontoForm(forms.Form):
         "tax_region",
         "b_quota_potenza",
         "b_accise_iva",
+        "b_accise",
+        "b_addizionale_regionale",
+        "b_iva",
         "bill_offer_start",
         "bill_early_termination_penalty",
         "bill_early_termination_note",
@@ -453,6 +456,30 @@ class ConfrontoForm(forms.Form):
         ),
     )
     b_accise_iva = ItalianDecimalField(label="Accise + IVA", decimal_places=4, max_digits=12, initial=0)
+    b_accise = ItalianDecimalField(
+        label="Accise (dettaglio imposte)",
+        decimal_places=4,
+        max_digits=12,
+        initial=0,
+        required=False,
+        help_text="Dal «Dettaglio imposte» della bolletta. Lascia vuoto se non presente.",
+    )
+    b_addizionale_regionale = ItalianDecimalField(
+        label="Addizionale regionale (dettaglio imposte)",
+        decimal_places=4,
+        max_digits=12,
+        initial=0,
+        required=False,
+        help_text="Solo gas. Lascia vuoto se non presente.",
+    )
+    b_iva = ItalianDecimalField(
+        label="IVA (dettaglio imposte)",
+        decimal_places=4,
+        max_digits=12,
+        initial=0,
+        required=False,
+        help_text="Totale IVA dal «Riepilogo IVA» della bolletta. Lascia vuoto se non presente.",
+    )
 
     def __init__(self, *args, **kwargs):
         self.customer_mode = bool(kwargs.pop("customer_mode", False))
@@ -488,6 +515,9 @@ class ConfrontoForm(forms.Form):
             self.fields["bill_early_termination_penalty"].label = "Penale se cambi fornitore (€)"
             self.fields["bill_early_termination_note"].label = "Condizioni sulla penale"
             self.fields["b_accise_iva"].label = "Accise e IVA totali"
+            self.fields["b_accise"].label = "Accise (dettaglio)"
+            self.fields["b_addizionale_regionale"].label = "Addizionale regionale (dettaglio)"
+            self.fields["b_iva"].label = "IVA (dettaglio)"
             self.fields["offer_var_choice_illumia"].label = "Offerta variabile Illumia"
             self.fields["offer_fix_choice_illumia"].label = "Offerta fissa Illumia"
             self.fields["pod_pdr"] = forms.CharField(required=False, initial="", widget=forms.HiddenInput())
@@ -646,6 +676,10 @@ def session_to_service_data(raw):
     ]:
         data[key] = services.parse_number(data.get(key))
     data["bill_early_termination_note"] = data.get("bill_early_termination_note") or ""
+    # I tre valori fiscali restano None se assenti: così si distingue il
+    # dettaglio reale della bolletta dal modello di calcolo stimato.
+    for key in ("b_accise", "b_addizionale_regionale", "b_iva"):
+        data[key] = services.optional_tax_value(data.get(key))
     data["providers"] = services.normalize_providers(data.get("providers") or data.get("provider", "ILLUMIA"))
     data["provider"] = data["providers"][0] if data["providers"] else "ILLUMIA"
     data["bill_tariff_type"] = services.normalize_bill_tariff_type(data.get("bill_tariff_type"))

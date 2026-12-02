@@ -49,8 +49,10 @@ from .tariffs import (
     valid_range_from_rows,
 )
 from .tax import (
+    bill_tax_detail_from_data,
     bill_tax_incidence_ratio,
     calculate_tax_breakdown,
+    calculate_tax_breakdown_with_bill_detail,
     cap_tax_breakdown_to_bill_incidence,
 )
 
@@ -124,10 +126,40 @@ def format_fiscal_parameters(data, calc=None):
     )
 
 
+def _fmt_detail_number(value, decimals):
+    text = f"{abs(float(value)):,.{decimals}f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    return ("-" if float(value) < 0 else "") + text
+
+
+def _unit_detail(key, value, values):
+    """Quantità × prezzo unitario da mostrare sotto l'importo della cella."""
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return ""
+    comm = values["commodity"]
+    consumo = float(values.get("consumo") or 0.0)
+    months = float(values.get("billing_months") or 1.0)
+    unit = fiscal_unit(comm)
+    if key in {"vendita_consumo", "rete_consumi", "accise", "addizionale_regionale"}:
+        if consumo <= 0:
+            return ""
+        return (
+            f"{_fmt_detail_number(consumo, 2)} {unit} × "
+            f"{_fmt_detail_number(float(value) / consumo, 5)} €/{unit}"
+        )
+    if key in {"vendita_fissa_luce", "vendita_fissa_gas", "vendita_extra", "rete_fissa", "quota_potenza"}:
+        if months <= 0:
+            return ""
+        label = "mese" if abs(months - 1.0) < 1e-9 else "mesi"
+        return (
+            f"{int(round(months))} {label} × "
+            f"{_fmt_detail_number(float(value) / months, 5)} €/mese"
+        )
+    return ""
+
+
 def build_comparison_table_rows(values):
     comm = values["commodity"]
     servizi_accessori_label = f"Servizi accessori (IVA {values['servizi_accessori_iva_label']})"
-    accise_label = "Accise + Addizionale regionale" if comm == "GAS" else "Accise"
     rows_config = [
         ("vendita_consumo", "Vendita Consumo"),
         ("rete_consumi", "Rete e oneri di sistema Consumi"),
@@ -141,7 +173,8 @@ def build_comparison_table_rows(values):
         ("bonus_sociale", "Bonus Sociale"),
         ("arrotondamenti", "Arrotondamenti"),
         ("servizi_accessori", servizi_accessori_label),
-        ("accise", accise_label),
+        ("accise", "Accise"),
+        ("addizionale_regionale", "Addizionale regionale"),
         ("iva", "IVA"),
         ("accise_iva", "Accise e Iva"),
         ("totale", "Totale"),
@@ -152,13 +185,16 @@ def build_comparison_table_rows(values):
             continue
         if comm == "EE" and key == "vendita_extra":
             continue
-        cells = [format_eur(comparison_value(values["bolletta"], key, comm))]
+        raw = [comparison_value(values["bolletta"], key, comm)]
         for column in values["offer_columns"]:
-            value = comparison_value(column["vals"], key, comm) if column["has_offer"] else "N.D."
-            cells.append(format_eur(value))
+            raw.append(comparison_value(column["vals"], key, comm) if column["has_offer"] else "N.D.")
+        cells = [format_eur(value) for value in raw]
+        details = [_unit_detail(key, value, values) for value in raw]
         row = {
             "voce": label,
             "cells": cells,
+            "details": details,
+            "cells_with_details": list(zip(cells, details)),
             "bolletta": cells[0],
         }
         if len(cells) >= 3:
@@ -291,7 +327,7 @@ def offer_choice_from_data(data, provider, offer_type):
     return choice
 
 
-def build_offer_column_values(data, calc, base_values, provider_result, offer_type, bill_ratio=None):
+def build_offer_column_values(data, calc, base_values, provider_result, offer_type, bill_ratio=None, tax_detail=None):
     comm = data["commodity"]
     vals = base_values.copy()
     if offer_type == "VARIABILE":
@@ -310,14 +346,22 @@ def build_offer_column_values(data, calc, base_values, provider_result, offer_ty
     vals["arrotondamenti"] = 0.0
     vals["servizi_accessori"] = 0.0
     subtotal = comparison_subtotal(vals, comm)
-    raw_tax = calculate_tax_breakdown(data, calc, vals, comm)
-    raw_tax_ratio = tax_incidence_ratio(raw_tax["accise_iva"], subtotal)
-    tax = cap_tax_breakdown_to_bill_incidence(raw_tax, vals, comm, bill_ratio)
+    if tax_detail is not None:
+        # Accise/addizionale reali dalla bolletta, IVA ricalcolata: nessun cap,
+        # altrimenti si reintrodurrebbe uno sconto fiscale artefatto sulle offerte.
+        tax = calculate_tax_breakdown_with_bill_detail(data, calc, vals, comm, tax_detail)
+        tax_cap_applied = False
+        raw_tax_ratio = tax_incidence_ratio(tax["accise_iva"], subtotal)
+    else:
+        raw_tax = calculate_tax_breakdown(data, calc, vals, comm)
+        raw_tax_ratio = tax_incidence_ratio(raw_tax["accise_iva"], subtotal)
+        tax = cap_tax_breakdown_to_bill_incidence(raw_tax, vals, comm, bill_ratio)
+        tax_cap_applied = bool(
+            bill_ratio is not None and raw_tax_ratio is not None and raw_tax_ratio > float(bill_ratio) + 1e-9
+        )
     final_tax_ratio = tax_incidence_ratio(tax["accise_iva"], subtotal)
-    tax_cap_applied = bool(
-        bill_ratio is not None and raw_tax_ratio is not None and raw_tax_ratio > float(bill_ratio) + 1e-9
-    )
     vals["accise"] = tax["accise"]
+    vals["addizionale_regionale"] = tax["addizionale_regionale"]
     vals["iva"] = tax["iva"]
     vals["accise_iva"] = tax["accise_iva"]
     type_label = "Variabile" if offer_type == "VARIABILE" else "Fissa"
@@ -349,8 +393,16 @@ def build_comparison_values(data, calc):
     b_vals["bonus_sociale"] = -abs(float(b_vals.get("bonus_sociale", 0.0)))
     if comm == "GAS":
         b_vals["quota_potenza"] = 0.0
-    b_vals["accise"] = None
-    b_vals["iva"] = None
+    tax_detail = bill_tax_detail_from_data(data)
+    if tax_detail is not None:
+        # Valori reali letti dal «Dettaglio imposte» della bolletta.
+        b_vals["accise"] = tax_detail["accise"]
+        b_vals["addizionale_regionale"] = tax_detail["addizionale_regionale"]
+        b_vals["iva"] = tax_detail["iva"]
+    else:
+        b_vals["accise"] = None
+        b_vals["addizionale_regionale"] = None
+        b_vals["iva"] = None
     bill_ratio = bill_tax_incidence_ratio(b_vals, comm)
 
     provider_results = calc.get("provider_results") or [
@@ -371,8 +423,12 @@ def build_comparison_values(data, calc):
     ]
     offer_columns = []
     for provider_result in provider_results:
-        offer_columns.append(build_offer_column_values(data, calc, b_vals, provider_result, "VARIABILE", bill_ratio))
-        offer_columns.append(build_offer_column_values(data, calc, b_vals, provider_result, "FISSA", bill_ratio))
+        offer_columns.append(
+            build_offer_column_values(data, calc, b_vals, provider_result, "VARIABILE", bill_ratio, tax_detail)
+        )
+        offer_columns.append(
+            build_offer_column_values(data, calc, b_vals, provider_result, "FISSA", bill_ratio, tax_detail)
+        )
 
     first_var = next((column for column in offer_columns if column["offer_type"] == "VARIABILE"), None)
     first_fix = next((column for column in offer_columns if column["offer_type"] == "FISSA"), None)
@@ -386,6 +442,10 @@ def build_comparison_values(data, calc):
         "bill_tax_ratio_label": format_percent(bill_ratio),
         "servizi_accessori_iva_label": accessory_vat_label,
         "servizi_accessori_iva_rate": accessory_vat_rate_val,
+        "tax_detail": tax_detail,
+        "tax_detail_used": tax_detail is not None,
+        "consumo": float(data.get("consumo", 0.0) or 0.0),
+        "billing_months": float(calc.get("billing_months", 1) or 1),
         "has_offer_var": bool(first_var and first_var["has_offer"]),
         "has_offer_fix": bool(first_fix and first_fix["has_offer"]),
     }

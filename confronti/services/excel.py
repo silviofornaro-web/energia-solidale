@@ -17,6 +17,11 @@ from .utils import (
 )
 
 
+def _it_number(value, decimals=2):
+    text = f"{abs(float(value)):,.{decimals}f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    return ("-" if float(value) < 0 else "") + text
+
+
 def find_row_map(ws):
     rm = {}
     for r in range(1, ws.max_row + 1):
@@ -51,6 +56,8 @@ def find_row_map(ws):
             rm["accise_iva"] = r
         elif t.startswith("accise"):
             rm["accise"] = r
+        elif "addizionale" in t and "regionale" in t:
+            rm["addizionale_regionale"] = r
         elif t == "iva":
             rm["iva"] = r
         elif t == "totale":
@@ -86,6 +93,8 @@ def ensure_export_rows(ws):
         missing_count += 1
     if "accise" not in rm:
         missing_count += 1
+    if "addizionale_regionale" not in rm:
+        missing_count += 1
     if "iva" not in rm:
         missing_count += 1
     if "vendita_extra" not in rm:
@@ -113,6 +122,7 @@ def validate_row_map(rm, commodity="EE"):
         "arrotondamenti",
         "servizi_accessori",
         "accise",
+        "addizionale_regionale",
         "iva",
         "accise_iva",
         "totale",
@@ -133,29 +143,35 @@ def remove_export_rows_for_commodity(ws, rm, commodity):
 
 
 def apply_export_labels(ws, nome_cliente, servizi_accessori_iva_label="22%", commodity="EE"):
-    accise_label = "Accise + Addizionale regionale" if commodity == "GAS" else "Accise"
-    labels = {
-        1: nome_cliente or "Cliente",
-        3: "VOCE",
-        4: "Vendita Consumo",
-        5: "Rete e oneri di sistema Consumi",
-        6: "Vendita Fissa Luce",
-        7: "Vendita Fissa Gas",
-        8: "Contributo Caldaia",
-        9: "Rete e oneri di sistema Fissa",
-        10: "Quota Potenza",
-        11: "Sconti",
-        12: "Ricalcoli/Partite pregresse",
-        13: "Bonus Sociale",
-        14: "Arrotondamenti",
-        15: f"Servizi accessori (IVA {servizi_accessori_iva_label})",
-        16: accise_label,
-        17: "IVA",
-        18: "Accise e Iva",
-        19: "Totale",
-    }
-    for row, value in labels.items():
-        ws[f"A{row}"] = value
+    """Scrive le etichette delle 17 righe dati a partire dalla riga 4.
+
+    L'ordine è l'unica fonte di verità: find_row_map rilegge le etichette per
+    testo, quindi formule e scritture restano corrette anche dopo l'eventuale
+    rimozione delle righe solo-luce per il gas.
+    """
+    labels = [
+        "Vendita Consumo",
+        "Rete e oneri di sistema Consumi",
+        "Vendita Fissa Luce",
+        "Vendita Fissa Gas",
+        "Contributo Caldaia",
+        "Rete e oneri di sistema Fissa",
+        "Quota Potenza",
+        "Sconti",
+        "Ricalcoli/Partite pregresse",
+        "Bonus Sociale",
+        "Arrotondamenti",
+        f"Servizi accessori (IVA {servizi_accessori_iva_label})",
+        "Accise",
+        "Addizionale regionale",
+        "IVA",
+        "Accise e Iva",
+        "Totale",
+    ]
+    ws["A1"] = nome_cliente or "Cliente"
+    ws["A3"] = "VOCE"
+    for offset, value in enumerate(labels):
+        ws.cell(row=4 + offset, column=1, value=value)
 
 
 def write_export_metadata(ws, prepared, start_col="F"):
@@ -215,6 +231,21 @@ def write_export_metadata(ws, prepared, start_col="F"):
             for p in penalties
         )
         ws[f"{start_col}22"].font = Font(bold=True, color="B3261E")
+    tax_detail = prepared.get("values", {}).get("tax_detail")
+    if tax_detail:
+        ws[f"{start_col}23"] = (
+            "Imposte: valori REALI dal «Dettaglio imposte» della bolletta. "
+            "Accise e addizionale regionale identiche per tutte le colonne; IVA ricalcolata per colonna."
+        )
+        ws[f"{start_col}24"] = (
+            f"Dettaglio imposte bolletta: Accise € {_it_number(tax_detail['accise'])} | "
+            f"Addizionale regionale € {_it_number(tax_detail['addizionale_regionale'])} | "
+            f"IVA € {_it_number(tax_detail['iva'])}"
+        )
+    else:
+        ws[f"{start_col}23"] = (
+            "Imposte: valori STIMATI con le regole ARERA; la bolletta non espone il dettaglio separato."
+        )
 
 
 def apply_accise_formula_conforme(ws, rm, col_letter, servizi_accessori_iva_rate=0.0):
@@ -279,7 +310,7 @@ def write_column(ws, rm, col, vals, commodity):
         ws[f"{col}{rm['arrotondamenti']}"] = float(vals["arrotondamenti"])
     if "servizi_accessori" in rm:
         ws[f"{col}{rm['servizi_accessori']}"] = float(vals.get("servizi_accessori", 0.0))
-    for key in ("accise", "iva"):
+    for key in ("accise", "addizionale_regionale", "iva"):
         if key in rm:
             value = vals.get(key)
             ws[f"{col}{rm[key]}"] = "N.D." if value is None else float(value)
@@ -471,6 +502,40 @@ def build_reports_summary_excel(summary):
     return out.getvalue()
 
 
+def write_detail_sheet(wb, prepared, values):
+    """Foglio con quantità × prezzo unitario per ogni voce e ogni colonna."""
+    if "Dettaglio" in wb.sheetnames:
+        del wb["Dettaglio"]
+    ws = wb.create_sheet("Dettaglio")
+    comm = values["commodity"]
+    unit = "Smc" if comm == "GAS" else "kWh"
+    consumo = float(values.get("consumo") or 0.0)
+    months = int(round(float(values.get("billing_months") or 1)))
+    columns = ["Bolletta"] + [column["label"] for column in values["offer_columns"]]
+
+    ws["A1"] = "Dettaglio quantità e prezzi unitari"
+    ws["A1"].font = Font(bold=True, size=13)
+    ws["A2"] = (
+        f"Fornitura: {'Gas' if comm == 'GAS' else 'Luce'} | Unità: {unit} | "
+        f"Consumo del periodo: {_it_number(consumo, 4)} {unit} | Mesi fatturati: {months}"
+    )
+    ws["A3"] = "VOCE"
+    ws["A3"].font = Font(bold=True)
+    for index, label in enumerate(columns, start=2):
+        cell = ws.cell(row=3, column=index, value=label)
+        cell.font = Font(bold=True)
+
+    for row_index, row in enumerate(prepared.get("rows") or [], start=4):
+        ws.cell(row=row_index, column=1, value=row["voce"])
+        for col_index, detail in enumerate(row.get("details") or [], start=2):
+            ws.cell(row=row_index, column=col_index, value=detail or "-")
+    ws.freeze_panes = "B4"
+    ws.column_dimensions["A"].width = 34
+    for index in range(2, 2 + len(columns)):
+        ws.column_dimensions[get_column_letter(index)].width = 34
+    return ws
+
+
 def build_excel_bytes(data, prepared=None):
     from .comparison import prepare_comparison
     prepared = prepared or prepare_comparison(data)
@@ -510,6 +575,7 @@ def build_excel_bytes(data, prepared=None):
 
     metadata_column = get_column_letter(3 + len(values["offer_columns"]) + 1)
     write_export_metadata(ws, prepared, metadata_column)
+    write_detail_sheet(wb, prepared, values)
 
     out = io.BytesIO()
     wb.save(out)

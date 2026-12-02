@@ -383,6 +383,22 @@ def parse_number(x):
         return 0.0
 
 
+def optional_tax_value(value):
+    """Dato fiscale opzionale: None se assente/vuoto, altrimenti float.
+
+    Serve a distinguere «la bolletta non fornisce il dettaglio» (None, si usa
+    il modello di calcolo) da «il dettaglio vale 0» (0.0, valore reale).
+    """
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    text = str(value).strip()
+    if not text or text.lower() in {"none", "n.d.", "nd", "nan", "null", "-"}:
+        return None
+    return parse_number(text)
+
+
 def parse_date_any(x):
     if x is None:
         return None
@@ -496,7 +512,7 @@ def comparison_value(vals, key, commodity):
         return float(vals.get("vendita_extra", 0.0)) if commodity == "GAS" else "N.A."
     if key == "quota_potenza":
         return float(vals["quota_potenza"]) if commodity == "EE" else "N.A."
-    if key in {"accise", "iva"}:
+    if key in {"accise", "addizionale_regionale", "iva"}:
         value = vals.get(key)
         return "N.D." if value is None else float(value)
     if key == "totale":
