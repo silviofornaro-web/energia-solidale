@@ -622,11 +622,32 @@ def prepare_comparison(data):
         }
     )
     values = build_comparison_values(data, calc)
-    columns = [{"label": "Bolletta", "offer_name": ""}] + [
+    penalty_by_key = {}
+    for result in calc["provider_results"]:
+        penalty_by_key[(result["provider"], "VARIABILE")] = clean_text(result.get("penale_var", ""))
+        penalty_by_key[(result["provider"], "FISSA")] = clean_text(result.get("penale_fix", ""))
+    columns = [
         {
-            "label": column["label"],
-            "offer_name": column["offer_name"] if column["has_offer"] else "N.D.",
+            "label": "Bolletta",
+            "offer_name": "",
+            "penalty_label": "",
+            "penalty_title": "",
+            "has_penalty": False,
         }
-        for column in values["offer_columns"]
     ]
+    for column in values["offer_columns"]:
+        penalty_text = penalty_by_key.get((column["provider"], column["offer_type"]), "")
+        has_penalty = bool(penalty_text) and column["has_offer"]
+        columns.append(
+            {
+                "label": column["label"],
+                "offer_name": column["offer_name"] if column["has_offer"] else "N.D.",
+                "penalty_label": (
+                    "" if not column["has_offer"]
+                    else "⚠ Penale recesso" if has_penalty else "Nessuna penale"
+                ),
+                "penalty_title": penalty_text if has_penalty else "",
+                "has_penalty": has_penalty,
+            }
+        )
     return {"calc": calc, "values": values, "rows": build_comparison_table_rows(values), "columns": columns}

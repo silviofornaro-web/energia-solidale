@@ -2220,8 +2220,12 @@ class ConfrontoViewTests(TestCase):
         self.assertEqual(self.client.session["last_confronto"]["providers"], "ILLUMIA,EON")
         columns = response.context["prepared"]["columns"]
         self.assertEqual(columns[0]["offer_name"], "")
+        self.assertEqual(columns[0]["penalty_label"], "")
         self.assertTrue(all(column["offer_name"] for column in columns[1:]))
+        self.assertTrue(all(column["penalty_label"] == "Nessuna penale" for column in columns[1:]))
         self.assertIn("column-offer-name", html)
+        self.assertIn("column-penalty", html)
+        self.assertIn("Nessuna penale", html)
         self.assertIn(columns[1]["offer_name"], html)
 
     def test_calculate_can_compare_cve_with_annual_band(self):
@@ -2558,12 +2562,17 @@ class ConfrontoViewTests(TestCase):
         self.assertEqual(ws["E3"].value, "E.ON Variabile")
         self.assertEqual(ws["F3"].value, "E.ON Fissa")
         self.assertEqual(ws["A2"].value, "Tariffa considerata")
-        self.assertEqual(ws["C2"].value, "A MODO TUO")
-        self.assertEqual(ws["D2"].value, "ENERGIA SENZA PENSIERI 12")
-        self.assertEqual(ws["E2"].value, "E.ON Flex Luce Casa")
-        self.assertEqual(ws["F2"].value, "E.ON Luce Tua Per 24")
+        for col, name in (
+            ("C", "A MODO TUO"),
+            ("D", "ENERGIA SENZA PENSIERI 12"),
+            ("E", "E.ON Flex Luce Casa"),
+            ("F", "E.ON Luce Tua Per 24"),
+        ):
+            self.assertIn(name, ws[f"{col}2"].value)
+            self.assertIn("Nessuna penale", ws[f"{col}2"].value)
         self.assertIn("Dettaglio", wb.sheetnames)
         self.assertIn("A MODO TUO", wb["Dettaglio"]["C3"].value)
+        self.assertIn("Nessuna penale", wb["Dettaglio"]["C3"].value)
         self.assertEqual(ws["H1"].value, "Fornitori confronto: Illumia + E.ON")
         self.assertIn("Illumia:", ws["H2"].value)
         self.assertIn("E.ON:", ws["H2"].value)
@@ -2578,6 +2587,27 @@ class ConfrontoViewTests(TestCase):
         self.assertTrue(all(row["cells"][2] == "N.D." for row in rows))
         self.assertNotEqual(next(row for row in rows if row["voce"] == "Totale")["cells"][0], "N.D.")
         self.assertNotEqual(next(row for row in rows if row["voce"] == "Accise e Iva")["cells"][0], "N.D.")
+
+    def test_penalty_status_is_shown_under_tariff_name(self):
+        self.login()
+        response = self.client.post(
+            "/",
+            valid_payload(
+                commodity="EE",
+                providers=["ILLUMIA", "EON"],
+                offer_fix_choice_illumia="FUTURO SICURO PREMIUM 48",
+            ),
+        )
+        self.assertEqual(response.status_code, 200)
+        html = response.content.decode()
+        self.assertIn("column-penalty has-penalty", html)
+        self.assertIn("⚠ Penale recesso", html)
+        self.assertIn("column-penalty no-penalty", html)
+        self.assertIn("Nessuna penale", html)
+        columns = response.context["prepared"]["columns"]
+        fixed = next(column for column in columns if column["label"] == "Illumia Fissa")
+        self.assertTrue(fixed["has_penalty"])
+        self.assertIn("400 €", fixed["penalty_title"])
 
     def test_extra_service_warning_is_shown_in_result_page(self):
         self.login()
@@ -2957,17 +2987,24 @@ class BillTaxDetailTests(SimpleTestCase):
         data = self.gas_data()
         prepared = services.prepare_comparison(data)
         columns = prepared["columns"]
-        self.assertEqual(columns[0], {"label": "Bolletta", "offer_name": ""})
+        self.assertEqual(columns[0]["label"], "Bolletta")
+        self.assertEqual(columns[0]["offer_name"], "")
+        self.assertEqual(columns[0]["penalty_label"], "")
         self.assertEqual(columns[1]["label"], "Illumia Variabile")
         self.assertEqual(columns[1]["offer_name"], "A MODO TUO GAS")
+        self.assertEqual(columns[1]["penalty_label"], "Nessuna penale")
         self.assertEqual(columns[2]["label"], "Illumia Fissa")
         self.assertEqual(columns[2]["offer_name"], "A MODO TUO FIX GAS 36")
+        self.assertEqual(columns[2]["penalty_label"], "Nessuna penale")
         wb = load_workbook(BytesIO(services.build_excel_bytes(data, prepared)), data_only=False)
         ws = wb["Confronto"]
         self.assertEqual(ws["A2"].value, "Tariffa considerata")
-        self.assertEqual(ws["C2"].value, "A MODO TUO GAS")
-        self.assertEqual(ws["D2"].value, "A MODO TUO FIX GAS 36")
+        self.assertIn("A MODO TUO GAS", ws["C2"].value)
+        self.assertIn("Nessuna penale", ws["C2"].value)
+        self.assertIn("A MODO TUO FIX GAS 36", ws["D2"].value)
+        self.assertIn("Nessuna penale", ws["D2"].value)
         self.assertIn("A MODO TUO GAS", wb["Dettaglio"]["C3"].value)
+        self.assertIn("Nessuna penale", wb["Dettaglio"]["C3"].value)
 
     def test_session_roundtrip_keeps_optional_tax_values(self):
         form = ConfrontoForm(valid_payload(**self.gas_data()))
@@ -3025,6 +3062,29 @@ class ExtraServiceSelectionTests(SimpleTestCase):
             if c["provider"] == "ILLUMIA" and c["offer_type"] == "FISSA"
         )
         self.assertEqual(column["vals"]["vendita_extra"], 0.0)
+
+    def test_penalty_status_in_excel_and_detail_sheet(self):
+        data = service_data(
+            commodity="EE",
+            providers=["ILLUMIA", "EON"],
+            offer_fix_choice_illumia="FUTURO SICURO PREMIUM 48",
+        )
+        prepared = services.prepare_comparison(data)
+        columns = prepared["columns"]
+        self.assertEqual(
+            next(c for c in columns if c["label"] == "Illumia Fissa")["penalty_label"],
+            "⚠ Penale recesso",
+        )
+        self.assertEqual(
+            next(c for c in columns if c["label"] == "E.ON Fissa")["penalty_label"],
+            "Nessuna penale",
+        )
+        wb = load_workbook(BytesIO(services.build_excel_bytes(data, prepared)), data_only=False)
+        ws = wb["Confronto"]
+        self.assertIn("FUTURO SICURO PREMIUM 48", ws["D2"].value)
+        self.assertIn("⚠ Penale recesso", ws["D2"].value)
+        self.assertIn("Nessuna penale", ws["F2"].value)
+        self.assertIn("⚠ Penale recesso", wb["Dettaglio"]["D3"].value)
 
     def test_warning_in_calc_and_excel_when_caldaia_is_selected(self):
         data = self.gas_data(offer_fix_choice_illumia="CALDAIA A MODO TUO FIX GAS 36")

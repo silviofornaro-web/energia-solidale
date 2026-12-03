@@ -1321,6 +1321,25 @@ th {
     white-space: normal;
 }
 
+.column-penalty {
+    display: block;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0;
+    margin-top: 2px;
+    max-width: 190px;
+    text-transform: none;
+    white-space: normal;
+}
+
+.column-penalty.no-penalty {
+    color: #2e7d32;
+}
+
+.column-penalty.has-penalty {
+    color: #b3261e;
+}
+
 tbody tr:nth-child(even) {
     background: #f8fafc;
 }

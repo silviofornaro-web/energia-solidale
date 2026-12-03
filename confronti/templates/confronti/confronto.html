@@ -565,7 +565,7 @@
             <tr>
                 <th>VOCE</th>
                 {% for column in prepared.columns %}
-                    <th>{{ column.label }}{% if column.offer_name %}<span class="column-offer-name">{{ column.offer_name }}</span>{% endif %}</th>
+                    <th>{{ column.label }}{% if column.offer_name %}<span class="column-offer-name">{{ column.offer_name }}</span>{% endif %}{% if column.penalty_label %}<span class="column-penalty {% if column.has_penalty %}has-penalty{% else %}no-penalty{% endif %}"{% if column.penalty_title %} title="{{ column.penalty_title }}"{% endif %}>{{ column.penalty_label }}</span>{% endif %}</th>
                 {% endfor %}
             </tr>
         </thead>
