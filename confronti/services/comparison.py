@@ -622,5 +622,11 @@ def prepare_comparison(data):
         }
     )
     values = build_comparison_values(data, calc)
-    columns = [{"label": "Bolletta"}] + [{"label": column["label"]} for column in values["offer_columns"]]
+    columns = [{"label": "Bolletta", "offer_name": ""}] + [
+        {
+            "label": column["label"],
+            "offer_name": column["offer_name"] if column["has_offer"] else "N.D.",
+        }
+        for column in values["offer_columns"]
+    ]
     return {"calc": calc, "values": values, "rows": build_comparison_table_rows(values), "columns": columns}

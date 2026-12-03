@@ -4,7 +4,7 @@ from copy import copy
 from pathlib import Path
 
 import openpyxl
-from openpyxl.styles import Font
+from openpyxl.styles import Alignment, Font
 from openpyxl.utils import get_column_letter
 
 from .utils import (
@@ -517,7 +517,10 @@ def write_detail_sheet(wb, prepared, values):
     unit = "Smc" if comm == "GAS" else "kWh"
     consumo = float(values.get("consumo") or 0.0)
     months = int(round(float(values.get("billing_months") or 1)))
-    columns = ["Bolletta"] + [column["label"] for column in values["offer_columns"]]
+    columns = ["Bolletta"] + [
+        {"label": column["label"], "offer_name": column["offer_name"] if column["has_offer"] else "N.D."}
+        for column in values["offer_columns"]
+    ]
 
     ws["A1"] = "Dettaglio quantità e prezzi unitari"
     ws["A1"].font = Font(bold=True, size=13)
@@ -527,9 +530,14 @@ def write_detail_sheet(wb, prepared, values):
     )
     ws["A3"] = "VOCE"
     ws["A3"].font = Font(bold=True)
-    for index, label in enumerate(columns, start=2):
-        cell = ws.cell(row=3, column=index, value=label)
+    for index, item in enumerate(columns, start=2):
+        if isinstance(item, dict):
+            cell = ws.cell(row=3, column=index, value=f"{item['label']}\n{item['offer_name']}")
+            cell.alignment = Alignment(wrap_text=True, vertical="top")
+        else:
+            cell = ws.cell(row=3, column=index, value=item)
         cell.font = Font(bold=True)
+    ws.row_dimensions[3].height = 30
 
     for row_index, row in enumerate(prepared.get("rows") or [], start=4):
         ws.cell(row=row_index, column=1, value=row["voce"])
@@ -559,6 +567,7 @@ def build_excel_bytes(data, prepared=None):
     validate_row_map(rm, comm)
     ws["B1"] = None
     ws["C1"] = float(data["consumo"])
+    ws["A2"] = "Tariffa considerata"
     ws["B3"] = "Bolletta"
 
     b_vals = values["bolletta"]
@@ -570,6 +579,8 @@ def build_excel_bytes(data, prepared=None):
     for offset, column in enumerate(values["offer_columns"], start=3):
         col_letter = get_column_letter(offset)
         ws[f"{col_letter}3"] = column["label"]
+        ws[f"{col_letter}2"] = column["offer_name"] if column["has_offer"] else "N.D."
+        ws[f"{col_letter}2"].font = Font(bold=True, color="1F5F7A")
         if column["has_offer"]:
             write_column(ws, rm, col_letter, column["vals"], comm)
             ws[f"{col_letter}{rm['accise_iva']}"] = column["vals"]["accise_iva"]

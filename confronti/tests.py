@@ -2218,6 +2218,11 @@ class ConfrontoViewTests(TestCase):
         self.assertEqual(response.context["prepared"]["columns"][0]["label"], "Bolletta")
         self.assertEqual(len(response.context["prepared"]["columns"]), 5)
         self.assertEqual(self.client.session["last_confronto"]["providers"], "ILLUMIA,EON")
+        columns = response.context["prepared"]["columns"]
+        self.assertEqual(columns[0]["offer_name"], "")
+        self.assertTrue(all(column["offer_name"] for column in columns[1:]))
+        self.assertIn("column-offer-name", html)
+        self.assertIn(columns[1]["offer_name"], html)
 
     def test_calculate_can_compare_cve_with_annual_band(self):
         self.login()
@@ -2552,6 +2557,13 @@ class ConfrontoViewTests(TestCase):
         self.assertEqual(ws["D3"].value, "Illumia Fissa")
         self.assertEqual(ws["E3"].value, "E.ON Variabile")
         self.assertEqual(ws["F3"].value, "E.ON Fissa")
+        self.assertEqual(ws["A2"].value, "Tariffa considerata")
+        self.assertEqual(ws["C2"].value, "A MODO TUO")
+        self.assertEqual(ws["D2"].value, "ENERGIA SENZA PENSIERI 12")
+        self.assertEqual(ws["E2"].value, "E.ON Flex Luce Casa")
+        self.assertEqual(ws["F2"].value, "E.ON Luce Tua Per 24")
+        self.assertIn("Dettaglio", wb.sheetnames)
+        self.assertIn("A MODO TUO", wb["Dettaglio"]["C3"].value)
         self.assertEqual(ws["H1"].value, "Fornitori confronto: Illumia + E.ON")
         self.assertIn("Illumia:", ws["H2"].value)
         self.assertIn("E.ON:", ws["H2"].value)
@@ -2940,6 +2952,22 @@ class BillTaxDetailTests(SimpleTestCase):
         self.assertIn("valori REALI", metadata)
         self.assertIn("Addizionale regionale € 2,12", metadata)
         self.assertIn("91,30 Smc ×", str(wb["Dettaglio"]["B4"].value))
+
+    def test_comparison_columns_carry_selected_tariff_names(self):
+        data = self.gas_data()
+        prepared = services.prepare_comparison(data)
+        columns = prepared["columns"]
+        self.assertEqual(columns[0], {"label": "Bolletta", "offer_name": ""})
+        self.assertEqual(columns[1]["label"], "Illumia Variabile")
+        self.assertEqual(columns[1]["offer_name"], "A MODO TUO GAS")
+        self.assertEqual(columns[2]["label"], "Illumia Fissa")
+        self.assertEqual(columns[2]["offer_name"], "A MODO TUO FIX GAS 36")
+        wb = load_workbook(BytesIO(services.build_excel_bytes(data, prepared)), data_only=False)
+        ws = wb["Confronto"]
+        self.assertEqual(ws["A2"].value, "Tariffa considerata")
+        self.assertEqual(ws["C2"].value, "A MODO TUO GAS")
+        self.assertEqual(ws["D2"].value, "A MODO TUO FIX GAS 36")
+        self.assertIn("A MODO TUO GAS", wb["Dettaglio"]["C3"].value)
 
     def test_session_roundtrip_keeps_optional_tax_values(self):
         form = ConfrontoForm(valid_payload(**self.gas_data()))
