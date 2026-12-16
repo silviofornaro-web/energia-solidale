@@ -88,7 +88,12 @@ def calc_illumia_vendite(rows_offer, commodity, offer, consumo, pun, psv, billin
             fee = comp_sum(rows_offer, "EE", "VARIABILE", "fee_energia")
             ccv_var = comp_sum(rows_offer, "EE", "VARIABILE", "ccv_quota_variabile")
             sbil = comp_sum(rows_offer, "EE", "VARIABILE", "sbilanciamento")
-            prezzo = (pun * 1.10) + fee + ccv_var + sbil
+            # Le offerte miste (es. COMBINATO ENERGIA 12) espongono la quota di
+            # consumo indicizzata al PUN; il resto e' catturato da fee/ccv_var.
+            pun_ratio = comp_first(rows_offer, "EE", "VARIABILE", "mix_pun_ratio")
+            if pun_ratio <= 0:
+                pun_ratio = 1.0
+            prezzo = (pun * 1.10) * pun_ratio + fee + ccv_var + sbil
             return float(consumo * prezzo), float(fixed_annua("EE", "VARIABILE") / float(billing_divisor))
         prezzo = comp_first(rows_offer, "EE", "FISSA", "prezzo_mono")
         if prezzo == 0.0:

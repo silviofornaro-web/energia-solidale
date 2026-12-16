@@ -82,6 +82,19 @@ def service_data(**overrides):
     return form.service_data()
 
 
+def november_period_payload(**overrides):
+    """Listino Illumia di novembre in modalità PERIOD (ha offerte con penale)."""
+    payload = dict(
+        providers=["ILLUMIA"],
+        tariff_selection_mode="PERIOD",
+        bill_start="2026-11",
+        bill_end="2026-11",
+        commodity="EE",
+    )
+    payload.update(overrides)
+    return payload
+
+
 class ServiceUtilityTests(SimpleTestCase):
     def test_parse_number_handles_italian_currency(self):
         self.assertEqual(services.parse_number("€ 1.234,56"), 1234.56)
@@ -2593,9 +2606,7 @@ class ConfrontoViewTests(TestCase):
         response = self.client.post(
             "/",
             valid_payload(
-                commodity="EE",
-                providers=["ILLUMIA", "EON"],
-                offer_fix_choice_illumia="FUTURO SICURO PREMIUM 48",
+                **november_period_payload(offer_fix_choice_illumia="FUTURO SICURO PREMIUM 48")
             ),
         )
         self.assertEqual(response.status_code, 200)
@@ -2707,7 +2718,7 @@ class BillContractInfoTests(SimpleTestCase):
 class OfferPenaltyTests(SimpleTestCase):
     def test_offerta_fissa_illumia_48_segnala_penale(self):
         calc = services.prepare_comparison(
-            service_data(offer_fix_choice_illumia="FUTURO SICURO PREMIUM 48")
+            service_data(**november_period_payload(offer_fix_choice_illumia="FUTURO SICURO PREMIUM 48"))
         )["calc"]
         self.assertEqual(len(calc["offer_penalties"]), 1)
         self.assertIn("400 € 1° anno", calc["offer_penalties"][0]["text"])
@@ -2720,7 +2731,7 @@ class OfferPenaltyTests(SimpleTestCase):
         self.assertEqual(calc["offer_penalties"], [])
 
     def test_penale_offerta_entra_in_excel_e_sunto(self):
-        data = service_data(offer_fix_choice_illumia="FUTURO SICURO PREMIUM 48")
+        data = service_data(**november_period_payload(offer_fix_choice_illumia="FUTURO SICURO PREMIUM 48"))
         prepared = services.prepare_comparison(data)
         content = services.build_excel_bytes(data, prepared)
         wb = load_workbook(BytesIO(content), data_only=False)
@@ -3064,11 +3075,7 @@ class ExtraServiceSelectionTests(SimpleTestCase):
         self.assertEqual(column["vals"]["vendita_extra"], 0.0)
 
     def test_penalty_status_in_excel_and_detail_sheet(self):
-        data = service_data(
-            commodity="EE",
-            providers=["ILLUMIA", "EON"],
-            offer_fix_choice_illumia="FUTURO SICURO PREMIUM 48",
-        )
+        data = service_data(**november_period_payload(offer_fix_choice_illumia="FUTURO SICURO PREMIUM 48"))
         prepared = services.prepare_comparison(data)
         columns = prepared["columns"]
         self.assertEqual(
@@ -3076,14 +3083,14 @@ class ExtraServiceSelectionTests(SimpleTestCase):
             "⚠ Penale recesso",
         )
         self.assertEqual(
-            next(c for c in columns if c["label"] == "E.ON Fissa")["penalty_label"],
+            next(c for c in columns if c["label"] == "Illumia Variabile")["penalty_label"],
             "Nessuna penale",
         )
         wb = load_workbook(BytesIO(services.build_excel_bytes(data, prepared)), data_only=False)
         ws = wb["Confronto"]
         self.assertIn("FUTURO SICURO PREMIUM 48", ws["D2"].value)
         self.assertIn("⚠ Penale recesso", ws["D2"].value)
-        self.assertIn("Nessuna penale", ws["F2"].value)
+        self.assertIn("Nessuna penale", ws["C2"].value)
         self.assertIn("⚠ Penale recesso", wb["Dettaglio"]["D3"].value)
 
     def test_warning_in_calc_and_excel_when_caldaia_is_selected(self):
@@ -3099,3 +3106,58 @@ class ExtraServiceSelectionTests(SimpleTestCase):
             str(cell.value) for row in wb["Confronto"].iter_rows() for cell in row if cell.value
         )
         self.assertIn("Servizi extra non in bolletta", metadata)
+
+
+class DecemberIllumiaTariffTests(SimpleTestCase):
+    """Offerte Illumia del listino dicembre 2026 (valido 12/12/2026 - 11/01/2027)."""
+
+    def test_latest_uses_december_file_for_residential(self):
+        for commodity in ("EE", "GAS"):
+            path, segment = services.load_tariffe_file_for_segment_with_effective_segment(
+                "RESIDENZIALE", "ILLUMIA", "LATEST", "", commodity
+            )
+            self.assertEqual(str(path).split("/")[-3:], ["2026-12", "residenziale", "tariffe_illumia_template.xlsx"])
+            self.assertEqual(segment, "RESIDENZIALE")
+            self.assertEqual(services.get_file_valid_range(path), (date(2026, 12, 12), date(2027, 1, 11)))
+
+    def test_current_menus_show_only_december_offers(self):
+        options = services.current_offer_options_payload()
+        self.assertEqual(
+            options["ILLUMIA|RESIDENZIALE|EE"]["VARIABILE"],
+            ["COMBINATO ENERGIA 12", "A MODO TUO LUCE", "ENERGIA LIBERA FLEX"],
+        )
+        self.assertEqual(options["ILLUMIA|RESIDENZIALE|EE"]["FISSA"], ["ENERGIA SENZA PENSIERI 12"])
+        self.assertEqual(options["ILLUMIA|RESIDENZIALE|GAS"]["VARIABILE"], ["A MODO TUO GAS"])
+        self.assertEqual(
+            options["ILLUMIA|RESIDENZIALE|GAS"]["FISSA"],
+            ["CALDAIA A MODO TUO FIX GAS 36", "A MODO TUO FIX GAS 36", "ENERGIA LUNGA GAS SPECIAL"],
+        )
+
+    def test_automatic_selection_skips_mixed_and_extra_service_offers(self):
+        data = service_data(providers=["ILLUMIA"], commodity="EE")
+        prepared = services.prepare_comparison(data)
+        self.assertEqual(prepared["calc"]["offer_var"], "A MODO TUO LUCE")
+        self.assertEqual(prepared["calc"]["offer_fix"], "ENERGIA SENZA PENSIERI 12")
+        gas = services.prepare_comparison(service_data(providers=["ILLUMIA"], commodity="GAS",
+                                                      tax_power_kw="0", b_quota_potenza="0"))
+        self.assertEqual(gas["calc"]["offer_fix"], "A MODO TUO FIX GAS 36")
+        self.assertEqual(gas["calc"]["extra_service_warnings"], [])
+
+    def test_mixed_offer_uses_half_pun_when_selected_explicitly(self):
+        data = service_data(providers=["ILLUMIA"], commodity="EE",
+                            offer_var_choice_illumia="COMBINATO ENERGIA 12")
+        prepared = services.prepare_comparison(data)
+        column = prepared["values"]["offer_columns"][0]
+        self.assertEqual(column["offer_name"], "COMBINATO ENERGIA 12")
+        # 50% PUN x 1,10 + 50% x (0,01000 + 0,22500) = 0,5 x PUN x 1,10 + 0,11750
+        expected_unit = 0.5 * float(prepared["calc"]["pun"]) * 1.10 + 0.005 + 0.1125
+        self.assertAlmostEqual(column["vals"]["vendita_consumo"], float(data["consumo"]) * expected_unit, places=6)
+
+    def test_december_prices_and_no_penalties(self):
+        data = service_data(providers=["ILLUMIA"], commodity="GAS",
+                            tax_power_kw="0", b_quota_potenza="0")
+        prepared = services.prepare_comparison(data)
+        fixed = prepared["values"]["fissa"]
+        self.assertAlmostEqual(fixed["vendita_consumo"], float(data["consumo"]) * 0.69, places=6)
+        self.assertEqual(prepared["calc"]["offer_penalties"], [])
+        self.assertTrue(all(c["penalty_label"] == "Nessuna penale" for c in prepared["columns"][1:]))
