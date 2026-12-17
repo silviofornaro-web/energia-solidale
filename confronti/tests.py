@@ -3232,3 +3232,46 @@ class DecemberEonTariffTests(SimpleTestCase):
         )
         self.assertEqual(prepared["calc"]["offer_penalties"], [])
         self.assertTrue(all(c["penalty_label"] == "Nessuna penale" for c in prepared["columns"][1:]))
+
+
+class CondominioSegmentTests(SimpleTestCase):
+    """Segmento Condominio: menu, listini e confronto."""
+
+    def test_form_and_segments_include_condominio(self):
+        self.assertIn("CONDOMINIO", services.SEGMENTS)
+        choices = dict(ConfrontoForm().fields["segmento"].choices)
+        self.assertEqual(choices["CONDOMINIO"], "Condominio")
+
+    def test_condominio_menu_has_only_december_eon_variable_offers(self):
+        options = services.current_offer_options_payload()
+        self.assertEqual(len(options["EON|CONDOMINIO|EE"]["VARIABILE"]), 9)
+        self.assertIn("E.ON Luce Gran Sasso", options["EON|CONDOMINIO|EE"]["VARIABILE"])
+        self.assertIn("E.ON Luce 24 Everest", options["EON|CONDOMINIO|EE"]["VARIABILE"])
+        self.assertEqual(options["EON|CONDOMINIO|EE"]["FISSA"], [])
+        self.assertEqual(options["ILLUMIA|CONDOMINIO|EE"]["VARIABILE"], [])
+
+    def test_residential_illumia_files_are_not_reused_for_condominio(self):
+        candidates = services.tariff_file_candidates_for_segment("CONDOMINIO", "ILLUMIA")
+        self.assertEqual(candidates, [])
+
+    def test_condominio_comparison_uses_december_listino(self):
+        data = service_data(providers=["EON"], segmento="CONDOMINIO", commodity="EE")
+        prepared = services.prepare_comparison(data)
+        self.assertEqual(prepared["calc"]["offer_file"].split("/")[-1], "eon_tariffe_2026-12_6Z6X.xlsx")
+        self.assertIn(prepared["calc"]["offer_var"], services.current_offer_options_payload()["EON|CONDOMINIO|EE"]["VARIABILE"])
+        self.assertEqual(prepared["calc"]["offer_fix"], "")
+        self.assertEqual(prepared["columns"][2]["offer_name"], "N.D.")
+        self.assertEqual(prepared["calc"]["offer_penalties"], [])
+        self.assertEqual(prepared["calc"]["extra_service_warnings"], [])
+
+    def test_condominio_fee_is_pun_plus_spread(self):
+        data = service_data(
+            providers=["EON"], segmento="CONDOMINIO", commodity="EE",
+            offer_var_choice_eon="E.ON Luce Gran Sasso",
+        )
+        prepared = services.prepare_comparison(data)
+        column = prepared["values"]["offer_columns"][0]
+        self.assertEqual(column["offer_name"], "E.ON Luce Gran Sasso")
+        expected = (float(prepared["calc"]["pun"]) * 1.10 + 0.0350) * float(data["consumo"])
+        self.assertAlmostEqual(column["vals"]["vendita_consumo"], expected, places=6)
+        self.assertAlmostEqual(column["vals"]["vendita_fissa"], 154 / 4, places=6)

@@ -289,7 +289,12 @@ class ArchiveReportReplaceFileForm(forms.Form):
 
 
 class ConfrontoForm(forms.Form):
-    SEGMENTI = [("RESIDENZIALE", "Residenziale"), ("MICROBUSINESS", "Microbusiness"), ("BUSINESS", "Business")]
+    SEGMENTI = [
+        ("RESIDENZIALE", "Residenziale"),
+        ("MICROBUSINESS", "Microbusiness"),
+        ("BUSINESS", "Business"),
+        ("CONDOMINIO", "Condominio"),
+    ]
     COMMODITIES = [("GAS", "Gas"), ("EE", "Luce")]
     PROVIDERS = [("ILLUMIA", "Illumia"), ("EON", "E.ON"), ("CVE", "CVE")]
     OPERATOR_PROVIDERS = [("ILLUMIA", "Illumia"), ("EON", "E.ON")]

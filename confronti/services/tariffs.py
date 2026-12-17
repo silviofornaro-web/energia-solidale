@@ -114,7 +114,11 @@ def tariff_matches_segment(path, segmento):
         return not is_micro and ("business" in parts or "business" in name)
     if segment_norm == "MICROBUSINESS":
         return "microbusiness" in parts or "microbusiness" in name or "micro business" in str(path).lower()
-    return ("residenziale" in parts or "template" in name) and "business" not in name
+    if segment_norm == "RESIDENZIALE":
+        return ("residenziale" in parts or "template" in name) and "business" not in name
+    # Segmenti senza cartelle dedicate (es. Condominio): non proporre i
+    # listini residenziali o business di un altro segmento.
+    return False
 
 
 def tariff_segment_fallbacks(segmento):
