@@ -2576,10 +2576,10 @@ class ConfrontoViewTests(TestCase):
         self.assertEqual(ws["F3"].value, "E.ON Fissa")
         self.assertEqual(ws["A2"].value, "Tariffa considerata")
         for col, name in (
-            ("C", "A MODO TUO"),
+            ("C", "A MODO TUO LUCE"),
             ("D", "ENERGIA SENZA PENSIERI 12"),
             ("E", "E.ON Flex Luce Casa"),
-            ("F", "E.ON Luce Tua Per 24"),
+            ("F", "E.ON Luce Casa Per 24"),
         ):
             self.assertIn(name, ws[f"{col}2"].value)
             self.assertIn("Nessuna penale", ws[f"{col}2"].value)
@@ -2749,10 +2749,10 @@ class OfferPenaltyTests(SimpleTestCase):
                 segmento="MICROBUSINESS",
                 provider="EON",
                 providers=["EON"],
-                offer_fix_choice_eon="E.ON EnergiaChiara ECO CLSC",
+                offer_fix_choice_eon="E.ON EnergiaChiara - ECO",
             )
         )["calc"]
-        self.assertTrue(any("1.000 €" in p["text"] for p in calc["offer_penalties"]))
+        self.assertTrue(any("1.100 €" in p["text"] for p in calc["offer_penalties"]))
 
 
 class EarlyTerminationEstimateTests(SimpleTestCase):
@@ -3161,3 +3161,55 @@ class DecemberIllumiaTariffTests(SimpleTestCase):
         self.assertAlmostEqual(fixed["vendita_consumo"], float(data["consumo"]) * 0.69, places=6)
         self.assertEqual(prepared["calc"]["offer_penalties"], [])
         self.assertTrue(all(c["penalty_label"] == "Nessuna penale" for c in prepared["columns"][1:]))
+
+
+class DecemberEonTariffTests(SimpleTestCase):
+    """Listino E.ON 6Z/6X di dicembre 2026 (EE, domestici e business)."""
+
+    def test_latest_uses_new_december_file_for_ee_segments(self):
+        for segment in ("RESIDENZIALE", "MICROBUSINESS", "BUSINESS"):
+            path, effective = services.load_tariffe_file_for_segment_with_effective_segment(
+                segment, "EON", "LATEST", "", "EE"
+            )
+            self.assertEqual(path.name, "eon_tariffe_2026-12_6Z6X.xlsx")
+            self.assertEqual(effective, segment)
+
+    def test_current_menus_show_only_december_ee_offers(self):
+        options = services.current_offer_options_payload()
+        self.assertEqual(
+            options["EON|RESIDENZIALE|EE"]["VARIABILE"],
+            ["E.ON Flex Luce", "E.ON Flex Luce Casa", "E.ON Flex Luce Per 24", "E.ON PLACET Variabile Luce Domestici"],
+        )
+        self.assertEqual(
+            options["EON|RESIDENZIALE|EE"]["FISSA"],
+            ["E.ON Luce Casa Per 24", "E.ON Luce Tua Per 24", "E.ON LuceVerde Casa", "E.ON PLACET Fissa Luce Domestici"],
+        )
+        self.assertIn("E.ON EnergiaChiara - ECO", options["EON|MICROBUSINESS|EE"]["FISSA"])
+        self.assertIn("E.ON LuceDinamica ECO", options["EON|BUSINESS|EE"]["VARIABILE"])
+
+    def test_december_prices_from_pdf(self):
+        data = service_data(providers=["EON"], commodity="EE")
+        prepared = services.prepare_comparison(data)
+        self.assertAlmostEqual(prepared["values"]["fissa"]["vendita_consumo"], float(data["consumo"]) * 0.1794, places=6)
+        expected_var = (float(prepared["calc"]["pun"]) * 1.10 + 0.0176) * float(data["consumo"])
+        self.assertAlmostEqual(prepared["values"]["variabile"]["vendita_consumo"], expected_var, places=6)
+
+    def test_december_business_penalties(self):
+        data = service_data(
+            segmento="MICROBUSINESS", provider="EON", providers=["EON"], commodity="EE",
+            offer_fix_choice_eon="E.ON EnergiaChiara - ECO",
+        )
+        prepared = services.prepare_comparison(data)
+        self.assertTrue(any("1.100 €" in p["text"] for p in prepared["calc"]["offer_penalties"]))
+        fixed = next(c for c in prepared["columns"] if c["label"] == "E.ON Fissa")
+        self.assertTrue(fixed["has_penalty"])
+        self.assertEqual(fixed["penalty_label"], "⚠ Penale recesso")
+
+    def test_period_december_has_no_new_gas_offers(self):
+        data = service_data(
+            providers=["EON"], commodity="GAS", tariff_selection_mode="PERIOD",
+            bill_start="2026-12", bill_end="2026-12", tax_power_kw="0", b_quota_potenza="0",
+        )
+        calc = services.prepare_comparison(data)["calc"]
+        self.assertEqual(calc["offer_var"], "")
+        self.assertEqual(calc["offer_fix"], "")
