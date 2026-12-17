@@ -532,13 +532,13 @@ class ServiceUtilityTests(SimpleTestCase):
         self.assertEqual(prepared["calc"]["provider_label"], "E.ON")
         self.assertEqual(prepared["calc"]["offer_var"], "E.ON Flex Gas")
         self.assertEqual(prepared["calc"]["offer_fix"], "E.ON Gas Protetta Per 24")
-        self.assertEqual(prepared["calc"]["offer_valid_to"], date(2026, 12, 10))
+        self.assertEqual(prepared["calc"]["offer_valid_to"], date(2026, 12, 21))
         self.assertEqual(prepared["calc"]["bill_offer_expiry"], date(2026, 12, 31))
         self.assertEqual(prepared["calc"]["bill_offer_expiry_label"], "31/12/2026")
         self.assertEqual(prepared["calc"]["offer_expiry_label"], "31/12/2026")
-        self.assertEqual(prepared["values"]["variabile"]["sconti"], -10)
+        self.assertEqual(prepared["values"]["variabile"]["sconti"], 0)
         self.assertEqual(prepared["values"]["fissa"]["sconti"], 0)
-        self.assertAlmostEqual(prepared["values"]["fissa"]["vendita_consumo"], 73.2, places=4)
+        self.assertAlmostEqual(prepared["values"]["fissa"]["vendita_consumo"], 73.7, places=4)
 
 
 class BillParserTests(SimpleTestCase):
@@ -3205,11 +3205,30 @@ class DecemberEonTariffTests(SimpleTestCase):
         self.assertTrue(fixed["has_penalty"])
         self.assertEqual(fixed["penalty_label"], "⚠ Penale recesso")
 
-    def test_period_december_has_no_new_gas_offers(self):
+    def test_period_december_uses_new_gas_offers(self):
         data = service_data(
             providers=["EON"], commodity="GAS", tariff_selection_mode="PERIOD",
             bill_start="2026-12", bill_end="2026-12", tax_power_kw="0", b_quota_potenza="0",
         )
-        calc = services.prepare_comparison(data)["calc"]
-        self.assertEqual(calc["offer_var"], "")
-        self.assertEqual(calc["offer_fix"], "")
+        prepared = services.prepare_comparison(data)
+        self.assertEqual(prepared["calc"]["offer_var"], "E.ON Flex Gas")
+        self.assertEqual(prepared["calc"]["offer_fix"], "E.ON Gas Protetta Per 24")
+        self.assertAlmostEqual(
+            prepared["values"]["fissa"]["vendita_consumo"], float(data["consumo"]) * 0.737, places=6
+        )
+
+    def test_december_gas_menus_and_no_penalties(self):
+        options = services.current_offer_options_payload()["EON|RESIDENZIALE|GAS"]
+        self.assertEqual(
+            options["VARIABILE"],
+            ["E.ON Flex Gas", "E.ON Flex Gas Protetta", "E.ON PLACET Gas Variabile Domestici"],
+        )
+        self.assertEqual(
+            options["FISSA"],
+            ["E.ON Gas Protetta Per 24", "E.ON Gas Tua Per 24", "E.ON GasVerde Protetta", "E.ON PLACET Fissa Gas Domestici"],
+        )
+        prepared = services.prepare_comparison(
+            service_data(providers=["EON"], commodity="GAS", tax_power_kw="0", b_quota_potenza="0")
+        )
+        self.assertEqual(prepared["calc"]["offer_penalties"], [])
+        self.assertTrue(all(c["penalty_label"] == "Nessuna penale" for c in prepared["columns"][1:]))
